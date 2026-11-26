@@ -360,6 +360,14 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     setScriptOpen(true)
   }
 
+  /** 鸿蒙没有 JS 引擎：脚本能看不能跑，点击给出明确说明而不是假装打开编辑器 */
+  const onScriptUnsupported = () => {
+    setAnchorEl(null)
+    showNotice.info(
+      '鸿蒙暂不支持执行扩展脚本（本机没有 JS 引擎）。扩展覆写配置 / 编辑规则 / 编辑节点 / 编辑代理组 可正常使用。',
+    )
+  }
+
   const onForceSelect = () => {
     setAnchorEl(null)
     onSelect(true)
@@ -485,17 +493,13 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       handler: onEditMerge,
       disabled: !option?.merge,
     },
-    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎：
-    // 与其留一行点了没效果的灰项，不如在 OHOS 上不显示（2026-11-26）。
-    ...(IS_OHOS
-      ? []
-      : [
-          {
-            label: menuLabels.extendScript,
-            handler: onEditScript,
-            disabled: !option?.script,
-          } satisfies ContextMenuItem,
-        ]),
+    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎。
+    // 按主人 2026-11-26 的决定：**入口保留**，点击给出明确提示，不隐藏、不置灰。
+    {
+      label: menuLabels.extendScript,
+      handler: IS_OHOS ? onScriptUnsupported : onEditScript,
+      disabled: IS_OHOS ? false : !option?.script,
+    },
     {
       label: menuLabels.openFile,
       handler: onOpenFile,
@@ -562,17 +566,13 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       handler: onEditMerge,
       disabled: !option?.merge,
     },
-    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎：
-    // 与其留一行点了没效果的灰项，不如在 OHOS 上不显示（2026-11-26）。
-    ...(IS_OHOS
-      ? []
-      : [
-          {
-            label: menuLabels.extendScript,
-            handler: onEditScript,
-            disabled: !option?.script,
-          } satisfies ContextMenuItem,
-        ]),
+    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎。
+    // 按主人 2026-11-26 的决定：**入口保留**，点击给出明确提示，不隐藏、不置灰。
+    {
+      label: menuLabels.extendScript,
+      handler: IS_OHOS ? onScriptUnsupported : onEditScript,
+      disabled: IS_OHOS ? false : !option?.script,
+    },
     {
       label: menuLabels.openFile,
       handler: onOpenFile,

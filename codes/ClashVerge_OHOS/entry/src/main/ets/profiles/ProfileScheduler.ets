@@ -10,9 +10,14 @@ import { ProfileItem, ProfileStore } from './ProfileStore';
 export class ProfileScheduler {
   private static timer: number = -1;
   private static onCurrentUpdated: (() => void) | null = null;
+  /** 给前端发事件（倒计时刷新 / 更新中状态），由 AppBridge 注入 */
+  private static emit: ((event: string, payload: Object) => void) | null = null;
 
-  static start(onCurrentUpdated: () => void): void {
+  static start(onCurrentUpdated: () => void, emit?: (event: string, payload: Object) => void): void {
     ProfileScheduler.onCurrentUpdated = onCurrentUpdated;
+    if (emit !== undefined) {
+      ProfileScheduler.emit = emit;
+    }
     if (ProfileScheduler.timer >= 0) {
       return;
     }
@@ -22,6 +27,18 @@ export class ProfileScheduler {
       });
     }, 60000);
     Log.i('Scheduler', 'profile auto-update started (60s tick)');
+  }
+
+  private static fire(event: string, payload: Object): void {
+    const sink = ProfileScheduler.emit;
+    if (sink === null) {
+      return;
+    }
+    try {
+      sink(event, payload);
+    } catch (e) {
+      Log.w('Scheduler', `emit ${event} failed: ${Log.err(e as Object)}`);
+    }
   }
 
   static stop(): void {
@@ -83,11 +100,18 @@ export class ProfileScheduler {
       if (minutes <= 0) {
         continue;
       }
+      // 让订阅卡片的「下次更新 X」能跟着走（前端监听 verge://timer-updated）
+      ProfileScheduler.fire('verge://timer-updated', item.uid);
       const due = item.updated + minutes * 60;
       if (now < due) {
         continue;
       }
+      const started: Record<string, Object | null> = {};
+      started['uid'] = item.uid;
+      // 更新中状态：卡片上的转圈/「更新中」由这两个事件驱动
+      ProfileScheduler.fire('profile-update-started', started);
       const error = await ProfileStore.download(item);
+      ProfileScheduler.fire('profile-update-completed', started);
       if (error.length > 0) {
         Log.w('Scheduler', `auto update ${item.name} failed: ${error}`);
         // 失败也推进时间戳，避免每分钟重试刷屏

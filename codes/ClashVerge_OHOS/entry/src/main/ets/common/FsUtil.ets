@@ -164,6 +164,49 @@ export class FsUtil {
     }
   }
 
+  /** 递归删除目录（`remove` 的 rmdirSync 只能删空目录） */
+  static removeTree(path: string): void {
+    try {
+      if (!fs.accessSync(path)) {
+        return;
+      }
+      const stat = fs.statSync(path);
+      if (!stat.isDirectory()) {
+        fs.unlinkSync(path);
+        return;
+      }
+      const names = fs.listFileSync(path);
+      for (let i = 0; i < names.length; i++) {
+        FsUtil.removeTree(`${path}/${names[i]}`);
+      }
+      fs.rmdirSync(path);
+    } catch (e) {
+      Log.w('Fs', `removeTree failed ${path}: ${Log.err(e as Object)}`);
+    }
+  }
+
+  /** 递归复制目录（备份暂存区用） */
+  static copyTree(src: string, dst: string): boolean {
+    try {
+      if (!fs.accessSync(src)) {
+        return false;
+      }
+      const stat = fs.statSync(src);
+      if (!stat.isDirectory()) {
+        return FsUtil.copyFile(src, dst);
+      }
+      FsUtil.ensureDir(dst);
+      const names = fs.listFileSync(src);
+      for (let i = 0; i < names.length; i++) {
+        FsUtil.copyTree(`${src}/${names[i]}`, `${dst}/${names[i]}`);
+      }
+      return true;
+    } catch (e) {
+      Log.w('Fs', `copyTree failed ${src} -> ${dst}: ${Log.err(e as Object)}`);
+      return false;
+    }
+  }
+
   static copyFile(src: string, dst: string): boolean {
     try {
       const dir = dst.substring(0, dst.lastIndexOf('/'));

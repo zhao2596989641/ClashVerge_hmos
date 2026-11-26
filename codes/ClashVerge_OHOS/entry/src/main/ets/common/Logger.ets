@@ -22,7 +22,11 @@ export class Log {
   private static flushTimer: number = -1;
   private static readonly MAX_LINES: number = 600;
   private static readonly MAX_PENDING: number = 40;
-  private static readonly MAX_FILE_BYTES: number = 512 * 1024;
+  /** 默认值对齐上游 IVerge：app_log_max_size=128(KiB) / app_log_max_count=8 */
+  private static maxFileBytes: number = 128 * 1024;
+  private static maxFileCount: number = 8;
+  /** silent=-1 error=0 warn=1 info=2 debug=3 trace=4 */
+  private static levelRank: number = 2;
 
   /**
    * 设置日志文件路径（由 AppCtx 在拿到 filesDir 后调用）。
@@ -38,15 +42,117 @@ export class Log {
       if (dir.length > 0 && !fs.accessSync(dir)) {
         fs.mkdirSync(dir, true);
       }
-      if (fs.accessSync(filePath)) {
-        const stat = fs.statSync(filePath);
-        if (stat.size > Log.MAX_FILE_BYTES) {
-          fs.truncateSync(filePath, 0);
-        }
-      }
+      Log.rotateIfNeeded();
     } catch (e) {
       // 打不开就只走 hilog + 内存，不影响主流程
       Log.filePath = '';
+    }
+  }
+
+  /**
+   * 应用「设置 → 杂项」里的日志配置（上游字段：
+   * app_log_level / app_log_max_size(KiB) / app_log_max_count / auto_log_clean）。
+   * 之前这四个键只有默认值没人读，用户怎么调日志行为都不变（2026-11-26 审计）。
+   */
+  static configure(level: string, maxSizeKb: number, maxCount: number, cleanMode: number): void {
+    Log.levelRank = Log.rankOf(level);
+    Log.maxFileBytes = Math.max(16, Math.min(10240, maxSizeKb)) * 1024;
+    Log.maxFileCount = Math.max(1, Math.min(32, maxCount));
+    Log.cleanOldFiles(cleanMode);
+    Log.rotateIfNeeded();
+    Log.i('Log', `configured level=${level} maxSize=${maxSizeKb}KiB maxCount=${maxCount} clean=${cleanMode}`);
+  }
+
+  private static rankOf(level: string): number {
+    if (level === 'silent') {
+      return -1;
+    }
+    if (level === 'error') {
+      return 0;
+    }
+    if (level === 'warn' || level === 'warning') {
+      return 1;
+    }
+    if (level === 'debug') {
+      return 3;
+    }
+    if (level === 'trace') {
+      return 4;
+    }
+    return 2;
+  }
+
+  private static rankOfRecord(level: string): number {
+    if (level === 'error') {
+      return 0;
+    }
+    if (level === 'warning' || level === 'warn') {
+      return 1;
+    }
+    if (level === 'debug') {
+      return 3;
+    }
+    return 2;
+  }
+
+  /** 文件超过 app_log_max_size 时轮转：app.log → app.log.1 → … → app.log.<maxCount> */
+  private static rotateIfNeeded(): void {
+    if (Log.filePath.length === 0) {
+      return;
+    }
+    try {
+      if (!fs.accessSync(Log.filePath)) {
+        return;
+      }
+      if (fs.statSync(Log.filePath).size <= Log.maxFileBytes) {
+        return;
+      }
+      const oldest = `${Log.filePath}.${Log.maxFileCount}`;
+      if (fs.accessSync(oldest)) {
+        fs.unlinkSync(oldest);
+      }
+      for (let i = Log.maxFileCount - 1; i >= 1; i--) {
+        const from = `${Log.filePath}.${i}`;
+        if (fs.accessSync(from)) {
+          fs.renameSync(from, `${Log.filePath}.${i + 1}`);
+        }
+      }
+      fs.renameSync(Log.filePath, `${Log.filePath}.1`);
+      hilog.info(LOG_DOMAIN, LOG_TAG, 'app.log rotated');
+    } catch (e) {
+      // 轮转失败不影响写日志
+    }
+  }
+
+  /** auto_log_clean: 0=不清理 1=1天 2=7天 3=30天 4=90天 */
+  private static cleanOldFiles(cleanMode: number): void {
+    const daysTable: number[] = [0, 1, 7, 30, 90];
+    const mode = Math.max(0, Math.min(4, Math.floor(cleanMode)));
+    const days = daysTable[mode];
+    if (days <= 0 || Log.filePath.length === 0) {
+      return;
+    }
+    try {
+      const dir = Log.filePath.substring(0, Log.filePath.lastIndexOf('/'));
+      const base = Log.filePath.substring(Log.filePath.lastIndexOf('/') + 1);
+      const files = fs.listFileSync(dir);
+      const deadline = Date.now() - days * 24 * 3600 * 1000;
+      for (let i = 0; i < files.length; i++) {
+        const name = files[i];
+        if (name.indexOf(`${base}.`) !== 0) {
+          continue;
+        }
+        const full = `${dir}/${name}`;
+        try {
+          if (fs.statSync(full).mtime * 1000 < deadline) {
+            fs.unlinkSync(full);
+          }
+        } catch (e) {
+          // ignore single file
+        }
+      }
+    } catch (e) {
+      // 目录读不到就算了
     }
   }
 
@@ -123,6 +229,9 @@ export class Log {
   // ---------------- 内部 ----------------
 
   private static record(level: string, tag: string, message: string): void {
+    if (Log.rankOfRecord(level) > Log.levelRank) {
+      return;
+    }
     const line = `time="${new Date().toISOString()}" level=${level} msg="[${tag}] ${Log.escape(message)}"`;
     Log.buffer.push(line);
     if (Log.buffer.length > Log.MAX_LINES) {
@@ -165,6 +274,7 @@ export class Log {
       } finally {
         fs.closeSync(file);
       }
+      Log.rotateIfNeeded();
     } catch (e) {
       // 写文件失败不影响 hilog 与内存缓冲
     }

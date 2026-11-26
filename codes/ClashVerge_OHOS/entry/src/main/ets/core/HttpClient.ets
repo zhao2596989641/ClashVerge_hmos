@@ -31,7 +31,7 @@ export class HttpClient {
   }
 
   static async requestBinaryRaw(method: string, url: string, body: ArrayBuffer | null,
-    headers: Record<string, string>, timeoutMs: number): Promise<BinaryResult> {
+    headers: Record<string, string>, timeoutMs: number, proxyPort: number = 0): Promise<BinaryResult> {
     const result = new BinaryResult();
     let client: http.HttpRequest | null = null;
     try {
@@ -45,6 +45,10 @@ export class HttpClient {
       };
       if (body !== null && body.byteLength > 0) {
         options.extraData = body;
+      }
+      if (proxyPort > 0) {
+        const proxy: http.HttpProxy = { host: '127.0.0.1', port: proxyPort, exclusionList: [] };
+        options.usingProxy = proxy;
       }
       const response = await client.request(url, options);
       result.code = response.responseCode;

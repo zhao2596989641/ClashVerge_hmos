@@ -58,6 +58,13 @@ export const ProfileMore = (props: Props) => {
 
   const onEditFile = () => {
     setAnchorEl(null)
+    // 全局扩展脚本在鸿蒙上没有 JS 引擎可执行：保留入口，点击给明确说明
+    if (IS_OHOS && id === 'Script') {
+      showNotice.info(
+        '鸿蒙暂不支持执行扩展脚本（本机没有 JS 引擎）。全局「扩展覆写配置(Merge)」可正常使用。',
+      )
+      return
+    }
     setFileOpen(true)
   }
 

@@ -22,13 +22,16 @@ import { Log } from '../common/Logger';
 import { VergeConfig } from '../config/VergeConfig';
 import { BackgroundKeeper } from '../core/BackgroundKeeper';
 import { CoreHost } from '../core/CoreHost';
+import { BackupScheduler } from '../core/BackupScheduler';
 import { BackupService } from '../core/BackupService';
 import { DialogBridge } from '../core/DialogBridge';
 import { HttpPlugin } from '../core/HttpPlugin';
 import { MediaUnlockService } from '../core/MediaUnlockService';
+import { PortProbe } from '../core/PortProbe';
 import { WebDavService } from '../core/WebDavService';
 import { DnsConfig } from '../core/DnsConfig';
 import { Diagnostic } from '../core/Diagnostic';
+import { GeoUpdater } from '../core/GeoUpdater';
 import { HttpClient } from '../core/HttpClient';
 import { IconService } from '../core/IconService';
 import { HotkeyHost } from '../core/HotkeyHost';
@@ -47,6 +50,10 @@ import { MihomoBridge } from './MihomoBridge';
  * 覆盖范围遵循 HANDOFF §6.2-1：先补齐 8 个页面要用的命令，
  * 未实现的命令一律返回 null/[]（不 reject），保证界面不白屏。
  */
+class PortCandidate {
+  port: number = 0;
+}
+
 export class AppBridge {
   private static verge: VergeConfig | null = null;
   private static secret: string = '';
@@ -68,6 +75,12 @@ export class AppBridge {
     if (AppBridge.verge === null) {
       AppBridge.verge = new VergeConfig(AppCtx.filesDir);
       AppBridge.secret = AppBridge.loadOrCreateSecret();
+      // 日志设置（app_log_level / app_log_max_size / app_log_max_count / auto_log_clean）
+      AppBridge.applyLogSettings(AppBridge.verge);
+      // Geo 数据更新成功后重载内核（规则里的 GEOSITE/GEOIP 才会立刻生效）
+      GeoUpdater.onApplied = (): void => {
+        AppBridge.forceReloadRuntime();
+      };
       FsUtil.ensureDir(AppCtx.path(DIR_VERGE));
       FsUtil.ensureDir(AppCtx.path(DIR_PROFILES));
       FsUtil.ensureDir(AppCtx.path(DIR_LOGS));
@@ -131,13 +144,92 @@ export class AppBridge {
       AppBridge.applyRuntime(verge).catch((e: Object) => {
         Log.w('Scheduler', `apply after auto-update failed: ${Log.err(e)}`);
       });
+    }, (event: string, payload: Object): void => {
+      // 订阅卡片倒计时/更新中状态靠这几个事件（原先从不发送 → 永远静止）
+      const bridgeRef = AppBridge.activeBridge;
+      if (bridgeRef !== null) {
+        bridgeRef.emit(event, payload);
+      }
     });
+    BackupScheduler.start(verge);
     HotkeyHost.setDispatcher((action: string): void => {
       AppBridge.hotkeyAction(action);
     });
     AppBridge.syncHotkeys();
     AppBridge.syncAutoStartupStatus();
     Log.i('AppBridge', 'command set installed');
+  }
+
+  /** 把设置页的日志四项落到 Logger（上游字段，原先没人读） */
+  private static applyLogSettings(verge: VergeConfig | null): void {
+    if (verge === null) {
+      return;
+    }
+    Log.configure(
+      verge.getString('app_log_level', 'info'),
+      verge.getNumber('app_log_max_size', 128),
+      verge.getNumber('app_log_max_count', 8),
+      verge.getNumber('auto_log_clean', 2));
+  }
+
+  /** 运行参数变了但配置内容没变时也要重载（Geo 更新、DNS 覆写等） */
+  private static forceReloadRuntime(): void {
+    const cfg = AppBridge.verge;
+    if (cfg === null) {
+      return;
+    }
+    const current = ProfileStore.current();
+    const content = current === null ? '' : ProfileStore.readContent(current.uid);
+    const path = RuntimeConfig.write(AppBridge.secret, cfg, content);
+    CoreHost.forceApplyConfig(path);
+    AppBridge.replaySelections();
+    Log.i('CoreHost', 'runtime force reloaded');
+  }
+
+  /** 保存端口前探测：返回 conflict 结果对象，null 表示都没占用 */
+  private static async probePortConflicts(settings: Record<string, Object | null>,
+    verge: VergeConfig): Promise<Record<string, Object | null> | null> {
+    const candidates: PortCandidate[] = [];
+    const mixed = settings['mixedPort'];
+    if (typeof mixed === 'number' && (mixed as number) !== verge.getNumber('verge_mixed_port', 7890)) {
+      const one = new PortCandidate();
+      one.port = mixed as number;
+      candidates.push(one);
+    }
+    const groups: string[] = ['socks', 'http'];
+    const enabledKeys: string[] = ['verge_socks_enabled', 'verge_http_enabled'];
+    const portKeys: string[] = ['verge_socks_port', 'verge_port'];
+    for (let i = 0; i < groups.length; i++) {
+      const groupRaw = settings[groups[i]];
+      if (groupRaw === undefined || groupRaw === null || typeof groupRaw !== 'object') {
+        continue;
+      }
+      const group = groupRaw as Record<string, Object | null>;
+      const enabled = group['enabled'] === true;
+      const portRaw = group['port'];
+      if (!enabled || typeof portRaw !== 'number') {
+        continue;
+      }
+      // 原本关着 → 现在开，或者端口变了，才需要探测
+      const wasEnabled = verge.getBool(enabledKeys[i], false);
+      const wasPort = verge.getNumber(portKeys[i], 0);
+      if (!wasEnabled || (portRaw as number) !== wasPort) {
+        const one = new PortCandidate();
+        one.port = portRaw as number;
+        candidates.push(one);
+      }
+    }
+    for (let i = 0; i < candidates.length; i++) {
+      const free = await PortProbe.isAvailable('tcp', '127.0.0.1', candidates[i].port);
+      if (!free) {
+        const outcome: Record<string, Object | null> = {};
+        outcome['status'] = 'conflict';
+        outcome['port'] = candidates[i].port;
+        outcome['transport'] = 'tcp';
+        return outcome;
+      }
+    }
+    return null;
   }
 
   private static loadOrCreateSecret(): string {
@@ -187,6 +279,11 @@ export class AppBridge {
       }
       const before = verge.getBool('enable_tun_mode', false);
       verge.patch(payload);
+      BackupScheduler.noteChange();
+      if (payload['app_log_level'] !== undefined || payload['app_log_max_size'] !== undefined ||
+        payload['app_log_max_count'] !== undefined || payload['auto_log_clean'] !== undefined) {
+        AppBridge.applyLogSettings(verge);
+      }
       // 主题模式：应用级 colorMode + appDark（开屏/窗口底色/托盘面板都读它）
       const themeMode = payload['theme_mode'];
       if (typeof themeMode === 'string') {
@@ -233,7 +330,52 @@ export class AppBridge {
     });
 
     bridge.register('probe_listener', async (args: Record<string, Object>): Promise<Object | null> => {
+      // 上游语义：在候选 地址:端口 上试绑定，占用了就返回 conflict（隧道/端口设置靠它挡冲突）
       const outcome: Record<string, Object | null> = {};
+      const rawRequest = args['request'];
+      if (rawRequest === undefined || rawRequest === null || typeof rawRequest !== 'object') {
+        outcome['status'] = 'invalid';
+        outcome['message'] = 'missing request';
+        return outcome;
+      }
+      const request = rawRequest as Record<string, Object | null>;
+      const address = request['address'];
+      if (typeof address !== 'string') {
+        outcome['status'] = 'invalid';
+        outcome['message'] = 'missing address';
+        return outcome;
+      }
+      const parts = PortProbe.splitAddress(address as string);
+      if (parts === null) {
+        outcome['status'] = 'invalid';
+        outcome['message'] = 'invalid address';
+        return outcome;
+      }
+      const host = parts[0];
+      const port = Number(parts[1]);
+      const transports: string[] = [];
+      const rawTransports = request['transports'];
+      if (Array.isArray(rawTransports)) {
+        const arr = rawTransports as Object[];
+        for (let i = 0; i < arr.length; i++) {
+          const item = arr[i];
+          if (typeof item === 'string') {
+            transports.push(item as string);
+          }
+        }
+      }
+      if (transports.length === 0) {
+        transports.push('tcp');
+      }
+      for (let i = 0; i < transports.length; i++) {
+        const free = await PortProbe.isAvailable(transports[i], host, port);
+        if (!free) {
+          outcome['status'] = 'conflict';
+          outcome['port'] = port;
+          outcome['transport'] = transports[i];
+          return outcome;
+        }
+      }
       outcome['status'] = 'available';
       return outcome;
     });
@@ -256,10 +398,17 @@ export class AppBridge {
         AppBridge.patchPortToggle(patch, settings, 'http', 'verge_http_enabled', 'verge_port');
         AppBridge.patchPortToggle(patch, settings, 'redir', 'verge_redir_enabled', 'verge_redir_port');
         AppBridge.patchPortToggle(patch, settings, 'tproxy', 'verge_tproxy_enabled', 'verge_tproxy_port');
+        // 端口占用探测：只探"改动过的"端口，避免把内核自己正在监听的端口判成冲突
+        const conflict = await AppBridge.probePortConflicts(settings, verge);
+        if (conflict !== null) {
+          Log.w('Port', `save rejected: ${conflict['transport']} ${conflict['port']} in use`);
+          return conflict;
+        }
         verge.patch(patch);
         HttpPlugin.setProxyPort(verge.getNumber('verge_mixed_port', 7890));
         AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
         ProfileStore.defaultProxyPort = verge.getNumber('verge_mixed_port', 7890);
+        GeoUpdater.proxyPort = verge.getNumber('verge_mixed_port', 7890);
         // 端口是运行时配置项：只落盘不重载的话界面显示新端口、内核还监听旧端口。
         const current = ProfileStore.current();
         const content = current === null ? '' : ProfileStore.readContent(current.uid);
@@ -1015,6 +1164,7 @@ export class AppBridge {
     const port = cfg.getNumber('verge_mixed_port', 7890);
     HttpPlugin.setProxyPort(port);
     ProfileStore.defaultProxyPort = port;
+    GeoUpdater.proxyPort = port;
     AppBridge.syncAppHttpProxy(port);
     AppBridge.reconcileDnsOverride(ProfileStore.currentUid());
     const current = ProfileStore.current();
@@ -1199,7 +1349,8 @@ export class AppBridge {
         for (let i = 0; i < keys.length; i++) {
           merged[keys[i]] = patch[keys[i]];
         }
-        FsUtil.writeText(AppCtx.path('verge/clash-config.json'), JSON.stringify(merged));
+        FsUtil.writeTextSafely(AppCtx.path('verge/clash-config.json'), JSON.stringify(merged));
+        BackupScheduler.noteChange();
         await AppBridge.patchCoreConfig(patch);
       }
       return null;
@@ -1262,6 +1413,25 @@ export class AppBridge {
         }
       }
       logs['app.log'] = rows;
+      // 内核（Go 子进程）自己的日志：内核起不来/配置坏掉时，原因只在这里
+      const coreLog = `${CoreHost.home()}/logs/core.log`;
+      const coreText = FsUtil.readText(coreLog);
+      const coreRows: Object[] = [];
+      if (coreText.length > 0) {
+        const lines = coreText.split('\n');
+        const start = lines.length > 300 ? lines.length - 300 : 0;
+        for (let i = start; i < lines.length; i++) {
+          const line = lines[i];
+          if (line.length === 0) {
+            continue;
+          }
+          const pair: string[] = [AppBridge.timeOfLine(line), line];
+          coreRows.push(pair);
+        }
+      }
+      if (coreRows.length > 0) {
+        logs['core.log'] = coreRows;
+      }
       return logs;
     });
 
@@ -1645,6 +1815,7 @@ export class AppBridge {
         return outcome;
       }
       ProfileStore.setCurrent(current as string);
+      BackupScheduler.noteChange();
       // DNS 覆写是「按订阅记忆 + 一个全局开关」：不重算的话，切到没开覆写的订阅时
       // 界面显示"关闭"、内核还在套上一个订阅的 DNS（2026-11-26 审计发现）。
       AppBridge.reconcileDnsOverride(current as string);
@@ -1665,6 +1836,9 @@ export class AppBridge {
       info['type'] = item.type;
       info['name'] = item.name;
       info['file'] = item.file;
+      // 上游 view_profile = help::open_file(path)，即用系统默认程序打开配置文件。
+      // 前端「打开文件」菜单只调 this、不看返回值；原来这里只返回信息 → 点了没反应。
+      await AppBridge.openLocalPath(ProfileStore.filePath(index as string));
       return info;
     });
 
@@ -1681,6 +1855,7 @@ export class AppBridge {
       const fileData = args['fileData'];
       if (typeof index === 'string' && typeof fileData === 'string') {
         ProfileStore.writeContent(index as string, fileData as string);
+        BackupScheduler.noteChange();
         const item = ProfileStore.find(index as string);
         if (item !== null) {
           item.updated = Math.floor(Date.now() / 1000);

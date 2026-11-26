@@ -2,6 +2,7 @@ import { http } from '@kit.NetworkKit';
 
 import { CONTROLLER_HOST, CONTROLLER_PORT, MIHOMO_VERSION } from '../common/Constants';
 import { Log } from '../common/Logger';
+import { GeoUpdater } from '../core/GeoUpdater';
 import { HttpClient, HttpResult } from '../core/HttpClient';
 import { MihomoWsHost } from '../core/MihomoWsHost';
 import { JsBridge } from './JsBridge';
@@ -40,6 +41,17 @@ export class MihomoBridge {
   static async setMode(mode: string): Promise<void> {
     const body = JSON.stringify({ mode: mode });
     await MihomoBridge.call(http.RequestMethod.PATCH, '/configs', body);
+  }
+
+  /** 失败必须抛：provider 更新/健康检查失败时前端不能再弹「成功」 */
+  private static async mustCall(method: http.RequestMethod, path: string): Promise<void> {
+    const result = await MihomoBridge.call(method, path, '');
+    if (result.error.length > 0) {
+      throw new Error(result.error);
+    }
+    if (result.code < 200 || result.code >= 300) {
+      throw new Error(`controller returned http ${result.code}`);
+    }
   }
 
   private static async call(method: http.RequestMethod, path: string, body: string,
@@ -406,7 +418,7 @@ export class MihomoBridge {
     bridge.register('plugin:mihomo|update_proxy_provider', async (args: Record<string, Object>): Promise<Object | null> => {
       const raw = args['providerName'] ?? args['name'];
       if (typeof raw === 'string') {
-        await MihomoBridge.call(http.RequestMethod.PUT, `/providers/proxies/${encodeURIComponent(raw as string)}`, '');
+        await MihomoBridge.mustCall(http.RequestMethod.PUT, `/providers/proxies/${encodeURIComponent(raw as string)}`);
       }
       return null;
     });
@@ -414,7 +426,7 @@ export class MihomoBridge {
     bridge.register('plugin:mihomo|update_rule_provider', async (args: Record<string, Object>): Promise<Object | null> => {
       const raw = args['providerName'] ?? args['name'];
       if (typeof raw === 'string') {
-        await MihomoBridge.call(http.RequestMethod.PUT, `/providers/rules/${encodeURIComponent(raw as string)}`, '');
+        await MihomoBridge.mustCall(http.RequestMethod.PUT, `/providers/rules/${encodeURIComponent(raw as string)}`);
       }
       return null;
     });
@@ -422,7 +434,7 @@ export class MihomoBridge {
     bridge.register('plugin:mihomo|healthcheck_proxy_provider', async (args: Record<string, Object>): Promise<Object | null> => {
       const raw = args['providerName'] ?? args['name'];
       if (typeof raw === 'string') {
-        await MihomoBridge.call(http.RequestMethod.GET, `/providers/proxies/${encodeURIComponent(raw as string)}/healthcheck`, '');
+        await MihomoBridge.mustCall(http.RequestMethod.GET, `/providers/proxies/${encodeURIComponent(raw as string)}/healthcheck`);
       }
       return null;
     });
@@ -449,7 +461,6 @@ export class MihomoBridge {
 
     // 以下命令在鸿蒙侧没有等价物：明确返回 null，UI 侧无需处理
     const noops: string[] = [
-      'plugin:mihomo|update_geo',
       'plugin:mihomo|upgrade_core',
       'plugin:mihomo|upgrade_geo',
       'plugin:mihomo|upgrade_ui',
@@ -458,6 +469,16 @@ export class MihomoBridge {
     for (let i = 0; i < noops.length; i++) {
       bridge.register(noops[i], async (): Promise<Object | null> => null);
     }
+
+    // 「更新 Geo 数据」：真实下载 geosite/country.mmdb 到内核目录（上游同名功能）。
+    // 失败必须抛：前端 onUpdateGeo 的 catch 会弹错误，不能再假成功。
+    bridge.register('plugin:mihomo|update_geo', async (): Promise<Object | null> => {
+      const error = await GeoUpdater.update();
+      if (error.length > 0) {
+        throw new Error(error);
+      }
+      return null;
+    });
     Log.i('Mihomo', 'plugin:mihomo|* handlers installed');
   }
 }

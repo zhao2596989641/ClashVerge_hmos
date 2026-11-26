@@ -28,18 +28,51 @@ export class BackupService {
       `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   }
 
+  /**
+   * 备份**不该**包含的目录/文件：
+   *   core/    —— 12MB geo 数据 + 内核日志（内核自会释放，进备份只会把 zip 撑大 10 倍）
+   *   runtime/ —— 跨进程控制文件（reload/tun/status.json），恢复旧值会让子进程照旧路径执行
+   *   logs/    —— 日志
+   *   backups/ —— 备份自己
+   *   tray-ip-cache.json / backup-state.json —— 纯运行期缓存
+   */
+  private static readonly EXCLUDED: string[] = [
+    'core', 'runtime', 'logs', 'backups', 'tray-ip-cache.json', 'backup-state.json',
+  ];
+
+  /** 把 verge/ 里需要备份的条目复制到暂存目录（暂存结构 = verge/xxx） */
+  private static stage(stageRoot: string): string {
+    FsUtil.removeTree(stageRoot);
+    const stageVerge = `${stageRoot}/verge`;
+    FsUtil.ensureDir(stageVerge);
+    const names = FsUtil.listDir(AppCtx.path(DIR_VERGE));
+    for (let i = 0; i < names.length; i++) {
+      const name = names[i];
+      if (BackupService.EXCLUDED.indexOf(name) >= 0) {
+        continue;
+      }
+      FsUtil.copyTree(AppCtx.path(`${DIR_VERGE}/${name}`), `${stageVerge}/${name}`);
+    }
+    return stageVerge;
+  }
+
   /** 生成备份，返回文件名；失败抛错由上层转成日志 */
   static async create(): Promise<string> {
     BackupService.ensureDir();
     const filename = `harmonyos-backup-${BackupService.stamp()}.zip`;
     const zipPath = `${BackupService.dir()}/${filename}`;
     FsUtil.remove(zipPath);
+    const stageVerge = BackupService.stage(`${AppCtx.cacheDir}/backup-stage`);
     const options: zlib.Options = {
       level: zlib.CompressLevel.COMPRESS_LEVEL_BEST_SPEED,
       memLevel: zlib.MemLevel.MEM_LEVEL_DEFAULT,
       keepTopLevelFolder: true,
     };
-    await zlib.compressFile(AppCtx.path(DIR_VERGE), zipPath, options);
+    try {
+      await zlib.compressFile(stageVerge, zipPath, options);
+    } finally {
+      FsUtil.removeTree(`${AppCtx.cacheDir}/backup-stage`);
+    }
     Log.i('Backup', `created ${filename} (${FsUtil.size(zipPath)} bytes)`);
     return filename;
   }
@@ -48,12 +81,17 @@ export class BackupService {
   static async createTemp(): Promise<string> {
     const zipPath = `${AppCtx.cacheDir}/webdav-backup.zip`;
     FsUtil.remove(zipPath);
+    const stageVerge = BackupService.stage(`${AppCtx.cacheDir}/backup-stage`);
     const options: zlib.Options = {
       level: zlib.CompressLevel.COMPRESS_LEVEL_BEST_SPEED,
       memLevel: zlib.MemLevel.MEM_LEVEL_DEFAULT,
       keepTopLevelFolder: true,
     };
-    await zlib.compressFile(AppCtx.path(DIR_VERGE), zipPath, options);
+    try {
+      await zlib.compressFile(stageVerge, zipPath, options);
+    } finally {
+      FsUtil.removeTree(`${AppCtx.cacheDir}/backup-stage`);
+    }
     Log.i('Backup', `temp zip ${FsUtil.size(zipPath)} bytes`);
     return zipPath;
   }
@@ -119,17 +157,34 @@ export class BackupService {
     Log.i('Backup', `removed ${filename}`);
   }
 
-  /** 解压回 filesDir（verge 目录整体覆盖）；调用方负责让内存缓存失效 */
+  /**
+   * 解压并恢复到 `filesDir/verge`；调用方负责让内存缓存失效。
+   *
+   * 先解到暂存目录再校验：不是本应用的备份（例如 Windows 版 Clash Verge 的
+   * profiles.yaml/verge.yaml 结构）必须明确报错，不能"提示恢复成功、实际什么都没变、
+   * 还在 filesDir 里散落一堆 YAML"。
+   */
   static async restore(filename: string): Promise<string> {
     const zipPath = `${BackupService.dir()}/${filename}`;
     if (!FsUtil.exists(zipPath)) {
       return `backup not found: ${filename}`;
     }
+    const stageRoot = `${AppCtx.cacheDir}/restore-stage`;
+    FsUtil.removeTree(stageRoot);
+    FsUtil.ensureDir(stageRoot);
     try {
-      await zlib.decompressFile(zipPath, AppCtx.filesDir);
+      await zlib.decompressFile(zipPath, stageRoot);
+      const stageVerge = `${stageRoot}/verge`;
+      if (!FsUtil.exists(`${stageVerge}/profiles.json`) && !FsUtil.exists(`${stageVerge}/verge.json`)) {
+        FsUtil.removeTree(stageRoot);
+        return 'backup format not compatible (missing verge/profiles.json)';
+      }
+      FsUtil.copyTree(stageVerge, AppCtx.path(DIR_VERGE));
+      FsUtil.removeTree(stageRoot);
       Log.i('Backup', `restored ${filename}`);
       return '';
     } catch (e) {
+      FsUtil.removeTree(stageRoot);
       const message = Log.err(e as Object);
       Log.e('Backup', `restore failed: ${message}`);
       return message;

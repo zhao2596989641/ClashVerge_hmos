@@ -936,9 +936,7 @@ const ProfilePage = () => {
         ></Divider>
         <Box sx={{ mt: 1.5, mb: '10px' }}>
           <Grid container spacing={{ xs: 1, lg: 1 }}>
-            <Grid
-              size={{ xs: 12, sm: IS_OHOS ? 12 : 6, md: IS_OHOS ? 12 : 6, lg: IS_OHOS ? 12 : 6 }}
-            >
+            <Grid size={{ xs: 12, sm: 6, md: 6, lg: 6 }}>
               <ProfileMore
                 id="Merge"
                 onSave={async (prev, curr) => {
@@ -948,21 +946,17 @@ const ProfilePage = () => {
                 }}
               />
             </Grid>
-            {/* 全局扩展脚本要在内核里跑 JS，鸿蒙没有对应引擎 → 不显示（与订阅菜单里
-                的「扩展脚本」一致），避免留一张保存了也不生效的卡片。 */}
-            {!IS_OHOS && (
-              <Grid size={{ xs: 12, sm: 6, md: 6, lg: 6 }}>
-                <ProfileMore
-                  id="Script"
-                  logInfo={chainLogs['Script']}
-                  onSave={async (prev, curr) => {
-                    if (prev !== curr) {
-                      await onEnhance(false)
-                    }
-                  }}
-                />
-              </Grid>
-            )}
+            <Grid size={{ xs: 12, sm: 6, md: 6, lg: 6 }}>
+              <ProfileMore
+                id="Script"
+                logInfo={chainLogs['Script']}
+                onSave={async (prev, curr) => {
+                  if (prev !== curr) {
+                    await onEnhance(false)
+                  }
+                }}
+              />
+            </Grid>
           </Grid>
         </Box>
       </Box>
