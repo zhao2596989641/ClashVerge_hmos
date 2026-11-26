@@ -22,7 +22,7 @@
 | `src/ohos/shim.ts` | 鸿蒙 Tauri 兼容层：接管 `__TAURI_INTERNALS__.invoke`、event 插件、Channel 帧、`convertFileSrc`、console 转发、能力置灰 CSS、标题栏避让 |
 | `src/services/pending-selection.ts` | 切节点的乐观上屏缓存（8 s TTL），避免内核忙时 UI 卡住 |
 
-### 2.2 修改文件（22 个）
+### 2.2 修改文件（24 个）
 
 | # | 文件 | 改动 |
 |---|---|---|
@@ -48,6 +48,8 @@
 | 20 | `src/main.tsx` | 首行 import `./ohos/shim` |
 | 21 | `src/index.html` | 初始遮罩 + 深浅两套 `--bg-color`（防白闪） |
 | 22 | `src/locales/{en,zh}/home.json` | 「检查更新」文案 |
+| 23 | `src/components/profile/profile-item.tsx` | `IS_OHOS`：订阅菜单不显示「扩展脚本」（无 JS 引擎） |
+| 24 | `src/pages/profiles.tsx` | `IS_OHOS`：不显示全局 Script 卡片；Merge 卡片占整行 |
 
 ### 2.3 前端根配置
 
@@ -150,7 +152,7 @@
 ### 6.4 同步步骤建议
 
 1. 在独立分支上操作，先只替换 `webapp/src`，保留 `src/ohos/` 与 `pending-selection.ts`；
-2. 逐个应用 22 个修改文件，优先处理 §6.2 的三个冲突；
+2. 逐个应用 24 个修改文件，优先处理 §6.2 的三个冲突；
 3. `npm --prefix webapp install tldts@7.5.5`（若跟进连接规则功能）；
 4. 重新构建前端 + HAP，真机验证 8 个页面、代理页、TUN；
 5. 把结果写回本文与 `NOTICE.md` 的基线信息。

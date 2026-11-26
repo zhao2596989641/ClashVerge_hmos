@@ -17,11 +17,35 @@ export class ProfileItem {
   option: string = '{}';
 }
 
+/** 每份订阅的伴生配置（编辑规则 / 编辑节点 / 编辑代理组 / 扩展覆写配置） */
+const COMPANION_KINDS: string[] = ['merge', 'rules', 'proxies', 'groups'];
+
+/** 全局覆写配置的固定 uid（前端 `readProfileFile('Merge')` 硬编码这个名字） */
+const GLOBAL_MERGE_UID: string = 'Merge';
+
+const TPL_MERGE: string = '# Profile Enhancement Merge Template for Clash Verge\n\n';
+
+const TPL_RULES: string = '# Profile Enhancement Rules Template for Clash Verge\n\n' +
+  'prepend: []\n\nappend: []\n\ndelete: []\n';
+
+const TPL_PROXIES: string = '# Profile Enhancement Proxies Template for Clash Verge\n\n' +
+  'prepend: []\n\nappend: []\n\ndelete: []\n';
+
+const TPL_GROUPS: string = '# Profile Enhancement Groups Template for Clash Verge\n\n' +
+  'prepend: []\n\nappend: []\n\ndelete: []\n';
+
 /**
  * 配置库（对应上游 profiles.yaml 的 items/current）。
  *
  * 落盘用 JSON（ArkTS 无 YAML 解析器），字段名与上游保持一致；
  * 每个配置的正文单独存 `verge/profiles/<uid>.yaml`，订阅原文一字不改。
+ *
+ * ⚠️ 除 local/remote 之外还有 4 类**伴生配置**（merge / rules / proxies / groups）：
+ *   上游 `PrfItem::ensure_companion_items` 在建订阅时自动建好，并把 uid 写进
+ *   `option.{merge,rules,proxies,groups}`；前端「订阅卡片 → 更多」里的
+ *   编辑规则/编辑节点/编辑代理组/扩展覆写配置**就是靠 option 里有没有这几个 uid**
+ *   决定可不可点。这里原先既没建伴生配置、`get_profiles` 又把 option 恒返回 null，
+ *   于是那 4 项永远是灰的（2026-11-26 主人反馈的"灰色选项"）。
  */
 export class ProfileStore {
   private static items: ProfileItem[] = [];
@@ -39,22 +63,36 @@ export class ProfileStore {
     ProfileStore.loaded = true;
     FsUtil.ensureDir(AppCtx.path(DIR_PROFILES));
     const raw = FsUtil.readText(ProfileStore.indexPath());
-    if (raw.length === 0) {
-      return;
-    }
-    try {
-      const data = JSON.parse(raw) as Record<string, Object | null>;
-      const cur = data['current'];
-      ProfileStore.currentId = typeof cur === 'string' ? cur as string : '';
-      const list = data['items'];
-      if (list !== undefined && list !== null) {
-        const arr = list as Record<string, Object | null>[];
-        for (let i = 0; i < arr.length; i++) {
-          ProfileStore.items.push(ProfileStore.fromRecord(arr[i]));
+    if (raw.length > 0) {
+      try {
+        const data = JSON.parse(raw) as Record<string, Object | null>;
+        const cur = data['current'];
+        ProfileStore.currentId = typeof cur === 'string' ? cur as string : '';
+        const list = data['items'];
+        if (list !== undefined && list !== null) {
+          const arr = list as Record<string, Object | null>[];
+          for (let i = 0; i < arr.length; i++) {
+            ProfileStore.items.push(ProfileStore.fromRecord(arr[i]));
+          }
         }
+      } catch (e) {
+        Log.w('Profiles', `parse index failed: ${Log.err(e as Object)}`);
       }
-    } catch (e) {
-      Log.w('Profiles', `parse index failed: ${Log.err(e as Object)}`);
+    }
+    // 迁移：老版本落盘的条目没有伴生配置（option 里没有 merge/rules/proxies/groups），
+    // 这里补齐，主人已有的订阅不需要删了重建。
+    let migrated = false;
+    for (let i = 0; i < ProfileStore.items.length; i++) {
+      if (ProfileStore.ensureCompanions(ProfileStore.items[i])) {
+        migrated = true;
+      }
+    }
+    if (ProfileStore.ensureGlobalMerge()) {
+      migrated = true;
+    }
+    if (migrated) {
+      ProfileStore.save();
+      Log.i('Profiles', `companion items provisioned for ${ProfileStore.items.length} items`);
     }
   }
 
@@ -94,6 +132,9 @@ export class ProfileStore {
     rec['url'] = item.url;
     rec['file'] = item.file;
     rec['updated'] = item.updated;
+    // ⚠️ 必须落盘：原先漏了这一个字段，重启后订阅的「自动更新间隔 / 使用代理下载 /
+    // 伴生配置 uid」全部丢失（菜单项变灰、自动更新失效）。
+    rec['option'] = item.option;
     return rec;
   }
 
@@ -162,6 +203,153 @@ export class ProfileStore {
     FsUtil.writeText(ProfileStore.filePath(uid), content);
   }
 
+  // ---------------------------------------------------------------------------
+  // option（前端 IProfileOption）
+  // ---------------------------------------------------------------------------
+
+  private static parseOption(item: ProfileItem): Record<string, Object | null> {
+    if (item.option.length === 0) {
+      return {};
+    }
+    try {
+      const parsed = JSON.parse(item.option) as Record<string, Object | null>;
+      return parsed === null ? {} : parsed;
+    } catch (e) {
+      return {};
+    }
+  }
+
+  /** 给前端 `get_profiles` 用：返回解析后的 option 对象（不是字符串） */
+  static optionOf(item: ProfileItem | null): Record<string, Object | null> {
+    if (item === null) {
+      return {};
+    }
+    return ProfileStore.parseOption(item);
+  }
+
+  /**
+   * 合并写 option，对齐上游 `PrfOption::merge`：
+   * 只覆盖调用方显式给出的字段，**伴生配置的 uid 不会被前端漏传的字段冲掉**。
+   */
+  static patchOption(item: ProfileItem, patch: Record<string, Object | null> | null): void {
+    if (patch === null) {
+      return;
+    }
+    const base = ProfileStore.parseOption(item);
+    const keys = Object.keys(patch);
+    for (let i = 0; i < keys.length; i++) {
+      const value = patch[keys[i]];
+      if (value === undefined || value === null) {
+        continue;
+      }
+      base[keys[i]] = value;
+    }
+    item.option = JSON.stringify(base);
+    ProfileStore.save();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 伴生配置
+  // ---------------------------------------------------------------------------
+
+  private static companionTemplate(kind: string): string {
+    if (kind === 'merge') {
+      return TPL_MERGE;
+    }
+    if (kind === 'rules') {
+      return TPL_RULES;
+    }
+    if (kind === 'proxies') {
+      return TPL_PROXIES;
+    }
+    return TPL_GROUPS;
+  }
+
+  private static newCompanion(kind: string, ownerName: string): ProfileItem {
+    const item = new ProfileItem();
+    const stamp = Date.now();
+    item.uid = `${kind}-${stamp}${Math.floor(Math.random() * 1000)}`;
+    item.type = kind;
+    item.name = `${ownerName || 'Profile'} · ${kind}`;
+    item.file = `${item.uid}.yaml`;
+    item.updated = Math.floor(stamp / 1000);
+    item.option = '{}';
+    ProfileStore.writeContent(item.uid, ProfileStore.companionTemplate(kind));
+    return item;
+  }
+
+  /** 补齐一个订阅缺少的伴生配置；返回是否改动（调用方负责 save） */
+  private static ensureCompanions(item: ProfileItem): boolean {
+    if (item.type !== 'local' && item.type !== 'remote') {
+      return false;
+    }
+    const option = ProfileStore.parseOption(item);
+    let changed = false;
+    for (let i = 0; i < COMPANION_KINDS.length; i++) {
+      const kind = COMPANION_KINDS[i];
+      const uid = option[kind];
+      if (typeof uid === 'string' && (uid as string).length > 0 &&
+        ProfileStore.find(uid as string) !== null) {
+        continue;
+      }
+      const companion = ProfileStore.newCompanion(kind, item.name);
+      ProfileStore.items.push(companion);
+      option[kind] = companion.uid;
+      changed = true;
+    }
+    if (changed) {
+      item.option = JSON.stringify(option);
+    }
+    return changed;
+  }
+
+  /** 全局覆写配置（订阅页底部那张 Merge 卡片；uid 固定为 Merge） */
+  private static ensureGlobalMerge(): boolean {
+    if (ProfileStore.find(GLOBAL_MERGE_UID) !== null) {
+      return false;
+    }
+    const item = new ProfileItem();
+    item.uid = GLOBAL_MERGE_UID;
+    item.type = 'merge';
+    item.name = 'Merge';
+    item.file = `${GLOBAL_MERGE_UID}.yaml`;
+    item.updated = Math.floor(Date.now() / 1000);
+    item.option = '{}';
+    ProfileStore.writeContent(GLOBAL_MERGE_UID, TPL_MERGE);
+    ProfileStore.items.push(item);
+    return true;
+  }
+
+  /**
+   * 当前生效的「配置增强」原文，交给 Go 桥套用（见 bridge/enhance）。
+   *
+   * 为什么不在 ArkTS 里合并：这里没有 YAML 解析器，文本拼接会撞重复键
+   * （`mapping key already defined` → 内核起不来）；Go 桥本来就链了 yaml.v3。
+   */
+  static enhanceJson(item: ProfileItem | null): string {
+    const out: Record<string, Object | null> = {};
+    const globalMerge = ProfileStore.readContent(GLOBAL_MERGE_UID);
+    if (globalMerge.trim().length > 0) {
+      out['merge_global'] = globalMerge;
+    }
+    if (item === null) {
+      return JSON.stringify(out);
+    }
+    const option = ProfileStore.parseOption(item);
+    for (let i = 0; i < COMPANION_KINDS.length; i++) {
+      const kind = COMPANION_KINDS[i];
+      const uid = option[kind];
+      if (typeof uid !== 'string' || (uid as string).length === 0) {
+        continue;
+      }
+      const content = ProfileStore.readContent(uid as string);
+      if (content.trim().length > 0) {
+        out[kind] = content;
+      }
+    }
+    return JSON.stringify(out);
+  }
+
   static create(type: string, name: string, desc: string, url: string, content: string): ProfileItem {
     ProfileStore.ensureLoaded();
     const item = new ProfileItem();
@@ -179,6 +367,7 @@ export class ProfileStore {
     if (ProfileStore.currentId.length === 0) {
       ProfileStore.currentId = item.uid;
     }
+    ProfileStore.ensureCompanions(item);
     ProfileStore.save();
     return item;
   }
@@ -195,10 +384,28 @@ export class ProfileStore {
     if (index < 0) {
       return false;
     }
+    const removed = ProfileStore.items[index];
+    const option = ProfileStore.parseOption(removed);
     ProfileStore.items.splice(index, 1);
     FsUtil.remove(ProfileStore.filePath(uid));
+    // 伴生配置跟着删，避免 verge/profiles 里越攒越多的孤儿文件
+    for (let i = 0; i < COMPANION_KINDS.length; i++) {
+      const companionUid = option[COMPANION_KINDS[i]];
+      if (typeof companionUid === 'string' && (companionUid as string).length > 0) {
+        ProfileStore.remove(companionUid as string);
+      }
+    }
     if (ProfileStore.currentId === uid) {
-      ProfileStore.currentId = ProfileStore.items.length > 0 ? ProfileStore.items[0].uid : '';
+      // 只挑订阅本体当兜底，别把伴生配置（type=merge/rules/...）选成当前配置
+      let next = '';
+      for (let i = 0; i < ProfileStore.items.length; i++) {
+        const t = ProfileStore.items[i].type;
+        if (t === 'local' || t === 'remote') {
+          next = ProfileStore.items[i].uid;
+          break;
+        }
+      }
+      ProfileStore.currentId = next;
     }
     ProfileStore.save();
     return true;

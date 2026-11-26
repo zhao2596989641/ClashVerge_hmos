@@ -31,6 +31,7 @@ import (
 
 	yaml "go.yaml.in/yaml/v3"
 
+	"github.com/metacubex/mihomo/bridge/enhance"
 	"github.com/metacubex/mihomo/config"
 	Cc "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/hub"
@@ -164,7 +165,13 @@ func clash_core_load(path *C.char) *C.char {
 	return cstr("")
 }
 
-// prepareBase 读订阅原文 → 应用 overrides → dns 兜底 → 关掉 tun.enable
+// prepareBase 读订阅原文 → 配置增强（seq / merge）→ 应用 overrides → dns 兜底 → 关掉 tun.enable
+//
+// 增强顺序对齐上游 `src-tauri/src/enhance/mod.rs`：
+//  1. 伴生配置的 rules / proxies / proxy-groups（prepend/append/delete）先套；
+//  2. GUI 设置（runtime-overrides.json）覆盖；
+//  3. dns 自定义覆盖；
+//  4. 全局 merge → 当前订阅的 merge（后写胜）。
 func prepareBase(cfgPath string) ([]byte, error) {
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -174,8 +181,15 @@ func prepareBase(cfgPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	bundle := enhance.Load(cfgPath)
+	for _, note := range enhance.ApplySeq(root, bundle) {
+		log.Warnln("[enhance] %s", note)
+	}
 	applyOverrides(root, loadOverrides(cfgPath))
 	applyDnsFile(root, cfgPath)
+	for _, note := range enhance.ApplyMerge(root, bundle) {
+		log.Warnln("[enhance] %s", note)
+	}
 	applyProxyChain(root, cfgPath)
 	ensureDNS(root)
 	// 启动阶段先禁用 tun：fd 还没拿到，此时让 sing-tun 自建设备在沙箱里必然失败。

@@ -3,9 +3,16 @@ import { CONTROLLER_PORT, FILE_RUNTIME_YAML } from '../common/Constants';
 import { FsUtil } from '../common/FsUtil';
 import { Log } from '../common/Logger';
 import { VergeConfig } from '../config/VergeConfig';
+import { ProfileStore } from './ProfileStore';
 
 /** 与内核约定的运行参数覆盖文件（和 clash-verge.yaml 同目录，由 Go 桥读取后合并） */
 const FILE_OVERRIDES: string = 'verge/runtime-overrides.json';
+
+/**
+ * 配置增强（伴生配置 rules/proxies/groups/merge）的原文，同样由 Go 桥套用。
+ * 见 core/mihomo-1.19.34/bridge/enhance/enhance.go。
+ */
+const FILE_ENHANCE: string = 'verge/enhance.json';
 
 /**
  * 用户当前选中的代理模式（rule / global / direct）。
@@ -240,7 +247,8 @@ export class RuntimeConfig {
 
   /**
    * 写运行时配置，返回 `clash-verge.yaml` 的绝对路径。
-   * 同时写 `runtime-overrides.json`（内核启动时读取并覆盖同名顶层字段）。
+   * 同时写 `runtime-overrides.json`（内核启动时覆盖同名顶层字段）与
+   * `enhance.json`（配置增强原文，由 Go 桥按上游语义套用）。
    */
   static write(secret: string, verge: VergeConfig, profileContent: string): string {
     const path = AppCtx.path(FILE_RUNTIME_YAML);
@@ -252,10 +260,13 @@ export class RuntimeConfig {
     text = RuntimeConfig.ensureDomesticBypass(text);
     const overridesPath = AppCtx.path(FILE_OVERRIDES);
     const overridesText = JSON.stringify(RuntimeConfig.overrides(secret, verge));
+    const enhancePath = AppCtx.path(FILE_ENHANCE);
+    const enhanceText = ProfileStore.enhanceJson(ProfileStore.current());
 
     const oldText = FsUtil.readText(path);
     const oldOverrides = FsUtil.readText(overridesPath);
-    const changed = oldText !== text || oldOverrides !== overridesText;
+    const oldEnhance = FsUtil.readText(enhancePath);
+    const changed = oldText !== text || oldOverrides !== overridesText || oldEnhance !== enhanceText;
     RuntimeConfig.lastChanged = changed;
     if (!changed) {
       // 内容一致：不写盘、也不该让调用方去重载内核
@@ -263,7 +274,8 @@ export class RuntimeConfig {
     }
     FsUtil.writeText(path, text);
     FsUtil.writeText(overridesPath, overridesText);
-    Log.i('RuntimeConfig', `written ${path} (${text.length} bytes) + overrides`);
+    FsUtil.writeText(enhancePath, enhanceText);
+    Log.i('RuntimeConfig', `written ${path} (${text.length} bytes) + overrides + enhance`);
     return path;
   }
 }

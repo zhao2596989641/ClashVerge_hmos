@@ -1516,7 +1516,10 @@ export class AppBridge {
         rec['url'] = item.url;
         rec['file'] = item.file;
         rec['updated'] = item.updated;
-        rec['option'] = null;
+        // ⚠️ 必须返回真实 option：前端「更多」菜单就是按 option.merge/rules/proxies/groups
+        // 有没有值来决定「扩展覆写配置 / 编辑规则 / 编辑节点 / 编辑代理组」可不可点。
+        // 这里原先恒写 null，于是那四项在鸿蒙上永远是灰的（不是订阅不支持）。
+        rec['option'] = ProfileStore.optionOf(item);
         items.push(rec);
       }
       const current = ProfileStore.currentUid();
@@ -1599,8 +1602,8 @@ export class AppBridge {
         typeof url === 'string' ? url as string : '',
         typeof fileData === 'string' ? fileData as string : '');
       if (option !== undefined && option !== null) {
-        created.option = JSON.stringify(option);
-        ProfileStore.save();
+        // 合并写：保留 create() 刚建好的伴生配置 uid，只有前端显式给的字段才覆盖
+        ProfileStore.patchOption(created, option as Record<string, Object | null>);
       }
       return null;
     });
@@ -1613,7 +1616,7 @@ export class AppBridge {
       const option = args['option'];
       const created = ProfileStore.create('remote', AppBridge.nameFromUrl(url as string), '', url as string, '');
       if (option !== undefined && option !== null) {
-        created.option = JSON.stringify(option);
+        ProfileStore.patchOption(created, option as Record<string, Object | null>);
       }
       const error = await ProfileStore.download(created);
       if (error.length > 0) {
@@ -1676,7 +1679,7 @@ export class AppBridge {
       }
       const option = profile['option'];
       if (option !== undefined && option !== null) {
-        item.option = JSON.stringify(option);
+        ProfileStore.patchOption(item, option as Record<string, Object | null>);
       }
       ProfileStore.save();
       return null;

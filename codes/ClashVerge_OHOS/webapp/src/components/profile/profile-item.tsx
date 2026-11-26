@@ -485,11 +485,17 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       handler: onEditMerge,
       disabled: !option?.merge,
     },
-    {
-      label: menuLabels.extendScript,
-      handler: onEditScript,
-      disabled: !option?.script,
-    },
+    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎：
+    // 与其留一行点了没效果的灰项，不如在 OHOS 上不显示（2026-11-26）。
+    ...(IS_OHOS
+      ? []
+      : [
+          {
+            label: menuLabels.extendScript,
+            handler: onEditScript,
+            disabled: !option?.script,
+          } satisfies ContextMenuItem,
+        ]),
     {
       label: menuLabels.openFile,
       handler: onOpenFile,
@@ -556,11 +562,17 @@ const ProfileItemBase = (props: ProfileItemProps) => {
       handler: onEditMerge,
       disabled: !option?.merge,
     },
-    {
-      label: menuLabels.extendScript,
-      handler: onEditScript,
-      disabled: !option?.script,
-    },
+    // 扩展脚本要在内核里跑 JS（上游用 boa），鸿蒙 ArkTS 没有 JS 引擎：
+    // 与其留一行点了没效果的灰项，不如在 OHOS 上不显示（2026-11-26）。
+    ...(IS_OHOS
+      ? []
+      : [
+          {
+            label: menuLabels.extendScript,
+            handler: onEditScript,
+            disabled: !option?.script,
+          } satisfies ContextMenuItem,
+        ]),
     {
       label: menuLabels.openFile,
       handler: onOpenFile,
