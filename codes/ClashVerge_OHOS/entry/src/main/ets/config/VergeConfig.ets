@@ -109,8 +109,32 @@ export class VergeConfig {
     if (raw.length === 0) {
       return;
     }
+    let stored: Record<string, Object | null> | null = null;
     try {
-      const stored = JSON.parse(raw) as Record<string, Object | null>;
+      stored = JSON.parse(raw) as Record<string, Object | null>;
+    } catch (e) {
+      // 半截 JSON：退回上一份 .bak。**不能**直接用默认值继续跑——
+      // 之后任意一次 patch 都会把默认值整份写回去，用户设置全丢（2026-11-26 审计）。
+      Log.w('VergeConfig', `parse failed: ${Log.err(e as Object)}, try .bak`);
+      const bak = FsUtil.readTextBackup(this.path);
+      if (bak.length > 0) {
+        try {
+          stored = JSON.parse(bak) as Record<string, Object | null>;
+          FsUtil.writeText(this.path, bak);
+          Log.w('VergeConfig', 'recovered from verge.json.bak');
+        } catch (e2) {
+          Log.e('VergeConfig', 'verge.json.bak also corrupt; keep defaults for this run');
+          return;
+        }
+      } else {
+        Log.e('VergeConfig', 'verge.json corrupt without .bak; keep defaults for this run');
+        return;
+      }
+    }
+    try {
+      if (stored === null) {
+        return;
+      }
       const keys = Object.keys(stored);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
@@ -162,7 +186,7 @@ export class VergeConfig {
 
   save(): void {
     try {
-      FsUtil.writeText(this.path, JSON.stringify(this.data));
+      FsUtil.writeTextSafely(this.path, JSON.stringify(this.data));
     } catch (e) {
       Log.e('VergeConfig', `save failed: ${Log.err(e as Object)}`);
     }

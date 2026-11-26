@@ -92,6 +92,35 @@ export class AppBridge {
       }
       return FsUtil.exists(AppBridge.resolvePath(raw as string));
     });
+
+    // @tauri-apps/plugin-clipboard-manager：订阅页「粘贴」按钮、网络接口「复制」都要用。
+    // 之前完全没注册 → invoke 直接被回 "command not implemented" → 点了毫无反应。
+    bridge.register('plugin:clipboard-manager|read_text',
+      async (): Promise<Object | null> => {
+        const data = await pasteboard.getSystemPasteboard().getData();
+        if (data === null || data === undefined) {
+          return '';
+        }
+        return data.getPrimaryText();
+      });
+
+    bridge.register('plugin:clipboard-manager|write_text',
+      async (args: Record<string, Object>): Promise<Object | null> => {
+        const label = args['label'];
+        const text = args['text'];
+        if (typeof text !== 'string') {
+          throw new Error('invalid text');
+        }
+        const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text as string);
+        await pasteboard.getSystemPasteboard().setData(data);
+        Log.i('Clipboard', `write_text label=${typeof label === 'string' ? label as string : ''}`);
+        return null;
+      });
+
+    // @tauri-apps/plugin-updater：鸿蒙没有应用内升级通道，返回 null = 「没有可用更新」，
+    // 让前端的自动检查静默结束，而不是每次都抛 command not implemented。
+    bridge.register('plugin:updater|check', async (): Promise<Object | null> => null);
+    bridge.register('plugin:updater|download_and_install', async (): Promise<Object | null> => null);
     AppBridge.installNoops(bridge);
     // 必须放在 installNoops 之后：Map.set 后写覆盖，确保拿到真实实现而不是 noop
     AppBridge.installProxyView(bridge);
@@ -230,6 +259,7 @@ export class AppBridge {
         verge.patch(patch);
         HttpPlugin.setProxyPort(verge.getNumber('verge_mixed_port', 7890));
         AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
+        ProfileStore.defaultProxyPort = verge.getNumber('verge_mixed_port', 7890);
         // 端口是运行时配置项：只落盘不重载的话界面显示新端口、内核还监听旧端口。
         const current = ProfileStore.current();
         const content = current === null ? '' : ProfileStore.readContent(current.uid);
@@ -296,6 +326,9 @@ export class AppBridge {
     }
     Log.i('CoreHost', 'boot ok: controller + mixed-port ready');
     AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
+    ProfileStore.defaultProxyPort = verge.getNumber('verge_mixed_port', 7890);
+    // 冷启动后内核里的分组选择是订阅默认值：把上次手选的节点回放回去
+    AppBridge.replaySelections();
   }
 
   /**
@@ -810,6 +843,8 @@ export class AppBridge {
         return;
       }
       BackgroundKeeper.start(ctx);
+      // 开 TUN 会整核重载 → 分组选择回到订阅默认值，把用户手选的节点补回去
+      AppBridge.replaySelections();
     } else {
       await TunController.stop();
       // 关 TUN 时把"释放长时任务"往后挪 1.2s：
@@ -926,6 +961,69 @@ export class AppBridge {
     CoreHost.applyConfig(path);
     AppBridge.replaySelections();
     return path;
+  }
+
+  /**
+   * DNS 覆写按订阅记忆、但内核只认一个全局 `verge/dns_active` 开关。
+   * 切订阅/恢复备份后必须按新订阅重算一次，否则界面与内核不一致。
+   */
+  private static reconcileDnsOverride(uid: string): void {
+    const cfg = AppBridge.verge;
+    if (cfg === null) {
+      return;
+    }
+    let enabled = cfg.getBool('enable_dns_settings', false);
+    const settings = cfg.get()['profile_dns_settings'];
+    if (settings !== undefined && settings !== null && typeof settings === 'object') {
+      const map = settings as Record<string, Object | null>;
+      const entry = map[uid];
+      if (entry !== undefined && entry !== null && typeof entry === 'object') {
+        const record = entry as Record<string, Object | null>;
+        if (typeof record['enabled'] === 'boolean') {
+          enabled = record['enabled'] as boolean;
+        }
+      }
+    }
+    const error = DnsConfig.apply(enabled);
+    if (error.length > 0) {
+      Log.w('Dns', `reconcile for ${uid} failed: ${error}`);
+    } else {
+      Log.i('Dns', `reconciled override=${enabled} for ${uid}`);
+    }
+  }
+
+  /**
+   * 恢复备份后的统一重建：配置、主题、托盘、热键、端口、运行时配置、内核全都要跟上。
+   * 原先只 `verge.reload()` + `ProfileStore.resetCache()`，界面/内核还是恢复前那套。
+   */
+  private static async reloadEverything(): Promise<void> {
+    const cfg = AppBridge.verge;
+    if (cfg === null) {
+      return;
+    }
+    cfg.reload();
+    ProfileStore.resetCache();
+    // 控制文件是跨进程契约：备份里带回来的 reload/tun.json 会让子进程照旧值执行
+    FsUtil.remove(AppCtx.path('verge/runtime/reload.json'));
+    FsUtil.remove(AppCtx.path('verge/runtime/tun.json'));
+    FsUtil.remove(AppCtx.path('verge/runtime/status.json'));
+    const savedMode = RuntimeConfig.readMode();
+    AppBridge.clashMode = savedMode.length > 0 ? savedMode : 'rule';
+    AppBridge.applyAppTheme(cfg.getString('theme_mode', 'system'));
+    TrayIcon.get().applyTrayEvent(cfg.getString('tray_event', 'main_window'));
+    AppBridge.syncHotkeys();
+    const port = cfg.getNumber('verge_mixed_port', 7890);
+    HttpPlugin.setProxyPort(port);
+    ProfileStore.defaultProxyPort = port;
+    AppBridge.syncAppHttpProxy(port);
+    AppBridge.reconcileDnsOverride(ProfileStore.currentUid());
+    const current = ProfileStore.current();
+    const content = current === null ? '' : ProfileStore.readContent(current.uid);
+    const path = RuntimeConfig.write(AppBridge.secret, cfg, content);
+    CoreHost.forceApplyConfig(path);
+    AppBridge.replaySelections();
+    await AppBridge.reconcileRuntime();
+    Log.i('Backup', 'caches + runtime reconciled after restore');
   }
 
   /**
@@ -1060,6 +1158,13 @@ export class AppBridge {
         if (typeof mode === 'string') {
           AppBridge.clashMode = mode as string;
         }
+      } else {
+        // 内核没起来：以落盘的 clash-mode.txt 为准（内存初值恒 'rule'，
+        // 会把用户的 global/direct 显示成"规则"，冷启动那几秒尤其明显）
+        const saved = RuntimeConfig.readMode();
+        if (saved.length > 0) {
+          AppBridge.clashMode = saved;
+        }
       }
       return AppBridge.clashMode;
     });
@@ -1193,6 +1298,9 @@ export class AppBridge {
         });
       }
       Log.i('CoreHost', `restart_core ${back ? 'completed' : 'timeout'} in ${Date.now() - started}ms`);
+      if (back) {
+        AppBridge.replaySelections();
+      }
       return null;
     });
 
@@ -1223,11 +1331,11 @@ export class AppBridge {
       const target = typeof url === 'string' ? url as string : 'https://www.gstatic.com/generate_204';
       const started = Date.now();
       const result = await HttpClient.request(target, http.RequestMethod.GET, '', {}, 5000);
+      // ⚠️ 前端 `testDelay` 的 TS 契约是 number（`__TAURI_INVOKE<number>`），
+      // test-item.tsx 用 `delay === -2 / -1 / >= 0` 三态判断；返回对象会让三种状态
+      // 全 false → 格子空白、按钮消失（2026-11-26 契约审计发现）。
       const delay = result.error.length > 0 ? 0 : Date.now() - started;
-      const out: Record<string, Object | null> = {};
-      out['delay'] = delay;
-      out['meanDelay'] = delay;
-      return out;
+      return delay;
     });
 
     // ---- 节点选择（代理页点击节点走这里，别再当 noop）----
@@ -1290,9 +1398,8 @@ export class AppBridge {
           }
         }
       }
-      const outcome: Record<string, Object | null> = {};
-      outcome['status'] = 'cancelled';
-      return outcome;
+      // TS 契约是字符串联合 `'installed' | 'cancelled' | 'update_changed'`，不是对象
+      return 'cancelled';
     });
   }
 
@@ -1422,12 +1529,11 @@ export class AppBridge {
         return null;
       }
       const error = await BackupService.restore(filename as string);
-      if (error.length === 0) {
-        // 恢复后让内存缓存失效，下一次读取拿新数据
-        verge.reload();
-        ProfileStore.resetCache();
-        Log.i('Backup', 'caches invalidated after restore');
+      if (error.length > 0) {
+        // 原先吞掉失败仍返回成功 → 前端弹「恢复成功」，实际什么都没变
+        throw new Error(error);
       }
+      await AppBridge.reloadEverything();
       return null;
     });
 
@@ -1494,8 +1600,7 @@ export class AppBridge {
       if (error.length > 0) {
         throw new Error(error);
       }
-      verge.reload();
-      ProfileStore.resetCache();
+      await AppBridge.reloadEverything();
       return null;
     });
   }
@@ -1540,6 +1645,9 @@ export class AppBridge {
         return outcome;
       }
       ProfileStore.setCurrent(current as string);
+      // DNS 覆写是「按订阅记忆 + 一个全局开关」：不重算的话，切到没开覆写的订阅时
+      // 界面显示"关闭"、内核还在套上一个订阅的 DNS（2026-11-26 审计发现）。
+      AppBridge.reconcileDnsOverride(current as string);
       // 切换配置后立刻把新配置写盘并通知扩展进程热重载（用户在 TUN 开启状态下切订阅的场景）
       await AppBridge.applyRuntime(verge);
       outcome['status'] = 'valid';
@@ -1622,6 +1730,9 @@ export class AppBridge {
       if (error.length > 0) {
         Log.w('Profiles', `import failed: ${error}`);
         ProfileStore.remove(created.uid);
+        // 必须抛：前端只有在 reject 时才会走「改用 Clash 代理重试」那条分支；
+        // 原先返回 null = 导入成功，用户看到「导入成功」但列表是空的。
+        throw new Error(error);
       }
       return null;
     });
@@ -1676,6 +1787,17 @@ export class AppBridge {
       const desc = profile['desc'];
       if (typeof desc === 'string') {
         item.desc = desc as string;
+      }
+      // 订阅链接/类型也要能改：原先只写 name/desc/option，「编辑信息」里换了新链接
+      // 保存成功假象，实际「更新」还去旧地址拉（2026-11-26 契约审计发现）。
+      const url = profile['url'];
+      if (typeof url === 'string') {
+        item.url = url as string;
+      }
+      const nextType = profile['type'];
+      if (typeof nextType === 'string' &&
+        ((nextType as string) === 'local' || (nextType as string) === 'remote')) {
+        item.type = nextType as string;
       }
       const option = profile['option'];
       if (option !== undefined && option !== null) {

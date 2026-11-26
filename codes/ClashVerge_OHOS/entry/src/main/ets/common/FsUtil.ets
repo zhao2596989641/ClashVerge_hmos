@@ -56,6 +56,29 @@ export class FsUtil {
     }
   }
 
+  /**
+   * 写关键状态文件（profiles.json / verge.json 这类"整体覆盖"的小 JSON）。
+   *
+   * 为什么需要：`writeText` 是 TRUNC 之后写，进程在写一半时被杀/掉电就会留下半截 JSON；
+   * 而读取方把解析失败当成"没有数据"→ 用默认值继续跑 → 下一次 save 把默认值覆盖回去，
+   * 用户的订阅/设置就被永久抹掉了（2026-11-26 审计发现）。
+   *
+   * 做法：先把旧内容备份成 `<path>.bak` 再覆盖；读取方解析失败时回退 `.bak`。
+   * 不用 rename（hmdfs 上 rename 覆盖行为与 POSIX 未必一致），只用跨平台稳定的读写。
+   */
+  static writeTextSafely(path: string, content: string): boolean {
+    const previous = FsUtil.readText(path);
+    if (previous.length > 0 && previous !== content) {
+      FsUtil.writeText(`${path}.bak`, previous);
+    }
+    return FsUtil.writeText(path, content);
+  }
+
+  /** 读文本；主文件解析不了时由调用方决定是否回退 `.bak` */
+  static readTextBackup(path: string): string {
+    return FsUtil.readText(`${path}.bak`);
+  }
+
   /** 写二进制（图标缓存、下载的 zip 等） */
   static writeBytes(path: string, bytes: ArrayBuffer): boolean {
     try {

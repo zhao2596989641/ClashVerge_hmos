@@ -51,6 +51,10 @@ export class ProfileStore {
   private static items: ProfileItem[] = [];
   private static currentId: string = '';
   private static loaded: boolean = false;
+  /** profiles.json 损坏且无可用 .bak：本次运行不自动写盘（避免把空库覆盖上去） */
+  private static parseFailed: boolean = false;
+  /** 订阅「使用代理下载」要连的本机 mixed-port；由 AppBridge 在拿到配置后设置 */
+  static defaultProxyPort: number = 0;
 
   private static indexPath(): string {
     return AppCtx.path('verge/profiles.json');
@@ -63,21 +67,25 @@ export class ProfileStore {
     ProfileStore.loaded = true;
     FsUtil.ensureDir(AppCtx.path(DIR_PROFILES));
     const raw = FsUtil.readText(ProfileStore.indexPath());
-    if (raw.length > 0) {
-      try {
-        const data = JSON.parse(raw) as Record<string, Object | null>;
-        const cur = data['current'];
-        ProfileStore.currentId = typeof cur === 'string' ? cur as string : '';
-        const list = data['items'];
-        if (list !== undefined && list !== null) {
-          const arr = list as Record<string, Object | null>[];
-          for (let i = 0; i < arr.length; i++) {
-            ProfileStore.items.push(ProfileStore.fromRecord(arr[i]));
-          }
-        }
-      } catch (e) {
-        Log.w('Profiles', `parse index failed: ${Log.err(e as Object)}`);
+    ProfileStore.items = [];
+    ProfileStore.currentId = '';
+    let ok = ProfileStore.parseIndex(raw);
+    if (!ok && raw.length > 0) {
+      // 半截 JSON（上次写盘时被杀/掉电）**绝不能**当成"没有订阅"继续跑：
+      // 那样迁移逻辑会顺手把空库写回去，订阅永久丢失。先退回上一份 .bak。
+      const bak = FsUtil.readTextBackup(ProfileStore.indexPath());
+      if (bak.length > 0 && ProfileStore.parseIndex(bak)) {
+        Log.w('Profiles', 'profiles.json corrupt, recovered from .bak');
+        FsUtil.writeText(ProfileStore.indexPath(), bak);
+        ok = true;
+      } else {
+        Log.e('Profiles', 'profiles.json corrupt and no usable .bak; keep file untouched');
+        ProfileStore.parseFailed = true;
       }
+    }
+    if (ProfileStore.parseFailed) {
+      // 坏文件原样留着（人工可救），但本次运行不自动写盘覆盖它
+      return;
     }
     // 迁移：老版本落盘的条目没有伴生配置（option 里没有 merge/rules/proxies/groups），
     // 这里补齐，主人已有的订阅不需要删了重建。
@@ -93,6 +101,31 @@ export class ProfileStore {
     if (migrated) {
       ProfileStore.save();
       Log.i('Profiles', `companion items provisioned for ${ProfileStore.items.length} items`);
+    }
+  }
+
+  /** 解析索引文件；成功填充 items/currentId 并返回 true */
+  private static parseIndex(raw: string): boolean {
+    if (raw.length === 0) {
+      return true;
+    }
+    try {
+      const data = JSON.parse(raw) as Record<string, Object | null>;
+      const cur = data['current'];
+      ProfileStore.currentId = typeof cur === 'string' ? cur as string : '';
+      const list = data['items'];
+      if (list !== undefined && list !== null) {
+        const arr = list as Record<string, Object | null>[];
+        for (let i = 0; i < arr.length; i++) {
+          ProfileStore.items.push(ProfileStore.fromRecord(arr[i]));
+        }
+      }
+      return true;
+    } catch (e) {
+      ProfileStore.items = [];
+      ProfileStore.currentId = '';
+      Log.w('Profiles', `parse index failed: ${Log.err(e as Object)}`);
+      return false;
     }
   }
 
@@ -147,7 +180,7 @@ export class ProfileStore {
     root['current'] = ProfileStore.currentId;
     root['items'] = arr;
     root['chain'] = [];
-    FsUtil.writeText(ProfileStore.indexPath(), JSON.stringify(root));
+    FsUtil.writeTextSafely(ProfileStore.indexPath(), JSON.stringify(root));
   }
 
   /** 备份恢复后让下一次访问重新读盘 */
@@ -239,9 +272,11 @@ export class ProfileStore {
     const keys = Object.keys(patch);
     for (let i = 0; i < keys.length; i++) {
       const value = patch[keys[i]];
-      if (value === undefined || value === null) {
+      if (value === undefined) {
         continue;
       }
+      // 显式 null = 用户清空了该字段（清空更新间隔/超时）：保留 null，读取方按"未设置"处理。
+      // 原先是直接 continue —— 结果清空后旧值永远删不掉，订阅还在按旧间隔自动更新。
       base[keys[i]] = value;
     }
     item.option = JSON.stringify(base);
@@ -436,9 +471,21 @@ export class ProfileStore {
     if (item.url.length === 0) {
       return 'profile has no url';
     }
+    const option = ProfileStore.parseOption(item);
     const headers: Record<string, string> = {};
-    headers['User-Agent'] = 'clash-verge/v2.6.0';
-    const result = await HttpClient.request(item.url, http.RequestMethod.GET, '', headers, 20000);
+    // 上游语义：订阅可以自定义 UA / 超时 / 「使用代理下载」；原先三者全被忽略，
+    // 需要私有 UA 或必须走代理才能拉的订阅永远失败。
+    const userAgent = option['user_agent'];
+    headers['User-Agent'] = (typeof userAgent === 'string' && (userAgent as string).length > 0)
+      ? userAgent as string : 'clash-verge/v2.6.0';
+    let timeoutMs = 20000;
+    const timeoutSeconds = option['timeout_seconds'];
+    if (typeof timeoutSeconds === 'number' && (timeoutSeconds as number) > 0) {
+      timeoutMs = (timeoutSeconds as number) * 1000;
+    }
+    const useProxy = option['with_proxy'] === true || option['self_proxy'] === true;
+    const proxyPort = useProxy ? ProfileStore.defaultProxyPort : 0;
+    const result = await HttpClient.request(item.url, http.RequestMethod.GET, '', headers, timeoutMs, proxyPort);
     if (result.error.length > 0) {
       return result.error;
     }

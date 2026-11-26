@@ -134,9 +134,18 @@ export class RuntimeConfig {
       ? verge.getNumber('verge_port', 7897) : 0;
     out['redir-port'] = 0;
     out['tproxy-port'] = 0;
-    out['allow-lan'] = false;
-    out['bind-address'] = '127.0.0.1';
-    out['log-level'] = 'info';
+    // 「允许局域网 / 绑定地址 / 日志等级」设置页里能改：只在用户没设过时给默认值。
+    // 原先是无条件覆盖 —— 用户改完当下生效，任何一次内核重载（开关 TUN、切订阅、
+    // 改端口）就被吞掉，界面开关自己弹回去（2026-11-26 审计发现）。
+    if (out['allow-lan'] === undefined) {
+      out['allow-lan'] = false;
+    }
+    if (out['bind-address'] === undefined) {
+      out['bind-address'] = '127.0.0.1';
+    }
+    if (out['log-level'] === undefined) {
+      out['log-level'] = 'info';
+    }
     out['external-controller'] = `127.0.0.1:${CONTROLLER_PORT}`;
     out['secret'] = secret;
     out['external-controller-cors'] = cors;

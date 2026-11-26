@@ -173,7 +173,7 @@ export class HttpClient {
   }
 
   static async request(url: string, method: http.RequestMethod, body: string,
-    headers: Record<string, string>, timeoutMs: number): Promise<HttpResult> {
+    headers: Record<string, string>, timeoutMs: number, proxyPort: number = 0): Promise<HttpResult> {
     const result = new HttpResult();
     let client: http.HttpRequest | null = null;
     try {
@@ -187,6 +187,11 @@ export class HttpClient {
       };
       if (body.length > 0) {
         options.extraData = body;
+      }
+      // 订阅的「使用代理下载」：鸿蒙没有系统代理，等价于走本机 mixed-port
+      if (proxyPort > 0) {
+        const proxy: http.HttpProxy = { host: '127.0.0.1', port: proxyPort, exclusionList: [] };
+        options.usingProxy = proxy;
       }
       const response = await client.request(url, options);
       result.code = response.responseCode;

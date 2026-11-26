@@ -156,8 +156,10 @@ export class MihomoBridge {
       if (parsed !== null) {
         return MihomoBridge.normalizeCoreVersion(parsed);
       }
+      // 内核没起来时也要给真实版本号：前端会拼成 `${version} Mihomo`，
+      // 空串会渲染成「 Mihomo」（前导空格 + 没有版本号）。
       const fallback: Record<string, Object | null> = {};
-      fallback['version'] = '';
+      fallback['version'] = MIHOMO_VERSION;
       fallback['meta'] = true;
       return fallback;
     });
@@ -292,7 +294,8 @@ export class MihomoBridge {
     });
 
     bridge.register('plugin:mihomo|patch_base_config', async (args: Record<string, Object>): Promise<Object | null> => {
-      const payload = args['payload'];
+      // 前端（vendor/tauri-plugin-mihomo-api）用的是 `{ data }`，这里两个名字都认
+      const payload = args['data'] !== undefined && args['data'] !== null ? args['data'] : args['payload'];
       const body = payload === undefined || payload === null ? '{}' : JSON.stringify(payload);
       await MihomoBridge.call(http.RequestMethod.PATCH, '/configs', body);
       return null;
