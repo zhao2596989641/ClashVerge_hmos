@@ -134,3 +134,22 @@
 - 验证：`git ls-remote` 两个远端 = 本地 HEAD；工作区干净。
 - 未做：无。
 - 交接：下一轮直接在 `1bb80d6` 上改。
+
+## 2026-12-01 21:50 · 答复主人第二组问题（TUN 适配范围 / 控制器 / 托盘 / 标题栏）
+
+- 目标：按主人要求先汇报可行性，不动代码。
+- 结论：
+  1. TUN 9 项：**只有 MTU 值得且能做**；DNS 模式/DNS 劫持可做但风险高；堆栈只建议留 Mips
+     （gVisor/Mixed 需重编 `with_gvisor`）；device / auto-route / strict-route / auto-detect-interface /
+     route-exclude-address 是 fd-TUN + 系统 VPN 架构决定，做不了或不该开（详见 KNOWN-ISSUES BUG-102 表）。
+  2. 外部控制器：启用开关无法保留（应用自身控制通道就是该 TCP 端口；ArkTS 无 unix socket）；
+     地址/密钥/CORS 可做成真配置，改动范围 7 个读取点（含独立进程 TrayPanel/TrayWs），详见 BUG-103。
+  3. 托盘图标：主人只看到「常规 / TUN」两项是对的——「系统代理托盘图标」被 shim 的
+     `HIDDEN_HINTS /systemProxy/` 隐藏；三项都是“自定义图片”，不是 Windows 变色；
+     `statusBarManager.updateStatusBarIcon` 支持自定义图与状态换图。
+  4. 「优先使用系统标题栏」：确认可支持（`setWindowDecorVisible` / `setWindowDecorHeight` 等公开 API）；
+     新登记 `BUG-116` / `BUG-019`，改动 5 处，风险是运行时切换可能重排/闪烁（❓真机）。
+- 改动：仅文档（KNOWN-ISSUES / TASKS / journal）。
+- 验证：以上均为源码与 SDK d.ts 静态核实，无真机验证。
+- 未做 / 阻塞：等主人对 TUN 弹窗形态、控制器、托盘图标、标题栏排期拍板。
+- 交接：下一轮优先修 `BUG-115`（保存拆 TUN 的 P0），然后按拍板结果做 015/016/017/019。

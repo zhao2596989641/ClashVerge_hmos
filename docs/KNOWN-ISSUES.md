@@ -104,6 +104,23 @@
   2. 推荐：整页改只读展示真实生效值 + 顶部说明「鸿蒙固定 mips / MTU 1400 / 路由由系统 VPN 托管」；
   3. 若主人要「能调」：至少把 MTU 做成真配置（`Constants.TUN_MTU` / VpnConfig / mergeTun 三处同步，
      改完必须真机验证大包），stack 仍建议锁死 mips。
+
+#### 逐项适配可行性（2026-12-01 晚核实，源码证据）
+
+| # | 字段 | 结论 | 依据 / 工作量 |
+|---|---|---|---|
+| 1 | TUN 模式堆栈 | **部分** | 只有 Mips 真机验证过；System 理论可用（sing-tun `NewSystem` 存在，且我们 /30 有下一个地址），但未验证；gVisor/Mixed 需要内核带 `with_gvisor` 重编（sing-tun `stack_gvisor_stub.go` 直接返回 `ErrGVisorNotIncluded`），包体/稳定性未知。建议锁死 Mips。 |
+| 2 | DNS 模式 | 可做但风险高 | 透传给 sing-tun；取值不当会让 DNS 全挂（系统 DNS 走 172.19.0.2 + hijack）。建议只读。 |
+| 3 | 虚拟网卡名称 | **做不了** | fd 模式下 sing-tun 用 `getTunnelName(fd)` 的真实网卡名覆盖 device（`listener/sing_tun/server.go:157-163`），系统给什么名字就是什么。 |
+| 4 | 自动设置全局路由 | **做不了（必须 false）** | 路由由 VpnExtension `VpnConfig.routes` 提供；auto-route=true 会让 mihomo 用 netlink 改路由，沙箱权限不足且与系统 VPN 冲突。 |
+| 5 | 严格路由 | **做不了** | sing-tun 只在 `AutoRoute && StrictRoute` 时使用（`tun_linux.go:1000` 等），auto-route 必须 false。 |
+| 6 | 自动选择流量出口接口 | **做不了（必须 false）** | 置 true 会启动 NetworkUpdateMonitor/DefaultInterfaceMonitor（netlink 监控），失败会导致 TUN 起不来（`listener/sing_tun/server.go:343-390`）。 |
+| 7 | DNS 劫持 | 可做（需校验） | 透传给 `mergeTun` 即可；但**必须包含 `any:53`**，否则系统 DNS 不被劫持、解析全失败。建议只读或允许追加、强制保留 any:53。 |
+| 8 | 最大传输单元 MTU | **能做（推荐）** | 三处同步：Extension `VpnConfig.mtu`、`tun.json`/`child.go`、Go 侧 `mergeTun`（改成从配置读，不再写死 1400）；改完必须真机验证大包（不一致会“连上没网”）。不需要改 C ABI。 |
+| 9 | 排除自定义网段 | 理论能做、工作量大 | fd 模式 mihomo 不建路由，排除要在 `VpnConfig.routes` 里算“默认路由补集”，复杂且未验证。建议先只读。 |
+
+> 结论：9 项里**值得且能做的是 MTU**；DNS 模式/DNS 劫持可选但风险高；堆栈只建议留 Mips；
+> 其余 5 项是架构/系统 VPN 决定，做不了或不该开。
 - 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
 
 ### BUG-103 外部控制器（含 CORS 子弹窗）整块无效
@@ -134,6 +151,21 @@
   2. 地址/密钥/CORS 二选一：**做成真配置**（推荐，工作量中等，改密钥要同时刷新前端 REST/WS，
      否则 401）或置灰只读展示真实值；
   3. 地址建议限制为 loopback（允许改端口，不允许改成 0.0.0.0）。
+
+#### 做成真配置的改动范围（2026-12-01 核实）
+
+- 统一配置源：`verge.json` 增加 `external_controller_port` / `external_controller_secret`（或独立 json），
+  作为唯一真源；`core-secret.txt` 仅作首次生成。
+- 需要跟着改的读取点：
+  - `RuntimeConfig.overrides()`（写 `external-controller` / `secret`）；
+  - `AppBridge`（7 处硬编码 `127.0.0.1:${CONTROLLER_PORT}` + `coreHeaders()`）；
+  - `MihomoBridge.setController/setSecret`（启动时和保存后）；
+  - `MihomoWsHost.setController/setSecret`；
+  - `MediaUnlockService`（控制器端口兜底）；
+  - `TrayWs` + `TrayPanel`（**独立进程**，要读同一配置 + `core-secret.txt` 或新 secret 文件）。
+- 生效方式：保存后强制重载内核（控制器端口/密钥只在 `hub.Parse` 时生效），并重建 WS 连接。
+- CORS 最简单：`overrides()` 不再无条件强制，用户设过就用用户的；`restart_core` 后生效。
+- 风险：改密钥/端口瞬间前端 REST/WS 会 401/断连，需要重连与重试；改端口还要防冲突（已有 PortProbe）。
 - 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
 
 ### BUG-104 托盘图标：设置里 3 个「自定义图片」入口全部无效（不是 Windows 变色图标）
@@ -154,12 +186,41 @@
   `updateStatusBarIcon(context, {white, black})`（API 12+，本 SDK 已声明），
   图标是 `PixelMap`，支持 PNG/SVG 等格式 → **自定义图标可以实现**，
   **状态换图（TUN 开/关切换图标）也可以实现**。不存在“鸿蒙不能自定义托盘图标”的限制。
+- **为什么主人只看到两个**：`settings.components.verge.layout.fields.systemProxyTrayIcon` 的
+  `data-setting-target` 含 `systemProxy`，命中 shim 的 `HIDDEN_HINTS` `/systemProxy/iu`（为隐藏系统代理
+  开关而加的全局规则），所以「系统代理托盘图标」整行被 CSS 隐藏——不是组件缺失。
 - 影响：用户选完图保存成功，托盘毫无变化；预览还会 404（见 BUG-105）。
 - 方案（等主人拍板，二选一）：
   1. **实现自定义图片**：读 `verge/icons/common.*` / `tun.*`，启动和 TUN 状态变化时调
      `updateStatusBarIcon`；`sysproxy_tray_icon` 因鸿蒙无系统代理，改为「代理模式」状态图或置灰；
   2. **只保留状态换图**（不开放自定义图）：内置两套图，TUN 开/关切换，设置项隐藏。
 - 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人询问方案，待拍板
+
+### BUG-116 「优先使用系统标题栏」被误判为不支持（实际可支持）
+
+- 位置：`webapp/src/ohos/shim.ts` 的 `UNSUPPORTED_HINTS` 含 `/preferSystemTitlebar/`（置灰 + “鸿蒙暂不支持”）；
+  `webapp/src/components/setting/mods/layout-viewer.tsx:127` 用 `useWindowDecorations()`（Tauri
+  `is_decorated` / `set_decorations`）；`entry/src/main/ets/entryability/EntryAbility.ets:208`
+  固定做沉浸式（`setWindowDecorVisible(false)` + 三键 + 67vp + hover 关闭）；
+  shim 固定给 header 注入 `padding-right:150px`。
+- 现状：开关点了没反应（`plugin:window|set_decorations` 未注册 → JsBridge 对 `plugin:window|*`
+  静默返回成功），`is_decorated` 恒 true，行还被置灰。
+- **平台能力核查**：`@ohos.window` 公开 API 齐全——`setWindowDecorVisible(bool)`（API 11+）、
+  `setWindowDecorHeight(vp, 37–112)`、`setWindowTitleButtonVisible(...)`、`setTitleAndDockHoverShown(...)`。
+  完全可支持。
+- 主人定义的语义（2026-12-01）：
+  - **关闭**（现状）= 隐藏原生标题栏、保留系统三键、右上角按钮避让（header 右 padding 150px）；
+  - **打开** = 显示系统标题栏、不再避让。
+- 适配方案：
+  1. `verge.json` 增加 `prefer_system_titlebar`（默认 false），启动时由 `EntryAbility` 应用；
+  2. `EntryAbility.applyImmersiveTitleBar` 拆成 `applyTitleBarMode(preferSystem)` 两个分支；
+  3. `patch_verge_config` 收到该键立即应用（像 `theme_mode` 一样）；
+  4. `layout-viewer` 该行改成读/写 `verge.prefer_system_titlebar`（不再用 window decorations）；
+  5. `shim.ts` 从 `UNSUPPORTED_HINTS` 移除，并把 150px 避让改为按状态注入（原生通过事件或
+     `window.__cgDecorated` 告知，或用 `plugin:window|is_decorated` 真实返回）。
+- 风险 ❓：运行时切换 decor 可见性可能导致 WebView 重排/闪烁，必须真机验证；`setWindowDecorHeight`
+  在显示标题栏时的合适值也要试。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人确认可支持，待排期
 
 ### BUG-105 自定义托盘图标文件名约定不一致，预览必 404
 
