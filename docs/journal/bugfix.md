@@ -123,3 +123,14 @@
   `core.log` 出现 `Start TUN listening error` 或直接无流量，status.json 仍 `tun=true`）。
 - 未做 / 阻塞：BUG-015/016/017 等主人拍板方案；BUG-003 真机验证待主人装机。
 - 交接：下一轮按主人指示修 BUG-015（优先修“保存拆 TUN”），再做 016/017。
+
+## 2026-12-01 21:35 · 推送验证（主人授权）
+
+- 目标：把本地 `6e37e11` / `b96fe65` / `6e0d553` / `1bb80d6` 推到两个远端。
+- 结论：GitHub 与 GitCode 的 `refs/heads/main` 活查均为 `1bb80d6`；本地 `origin/main` 已同步。
+- 命令：GitHub 走 `ssh.github.com:443` + HTTP CONNECT 桥（`/tmp/http-connect.mjs`），
+  GitCode 直连；注意验证 GitCode 时先 `unset GIT_SSH_COMMAND`，否则会误用桥而报
+  `Connection closed by UNKNOWN port 65535`。
+- 验证：`git ls-remote` 两个远端 = 本地 HEAD；工作区干净。
+- 未做：无。
+- 交接：下一轮直接在 `1bb80d6` 上改。
