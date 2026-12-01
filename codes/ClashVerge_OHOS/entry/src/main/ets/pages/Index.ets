@@ -336,6 +336,8 @@ struct Index {
               this.controller.runJavaScript(DRAG_HOOK_JS).catch((e: Object) => {
                 Log.w('Web', `inject drag hook failed: ${Log.err(e)}`);
               });
+              // 标题栏模式（沉浸式/系统标题栏）→ 决定 header 是否留 150px 避让
+              AppBridge.onPageReady();
             }
           }
         })

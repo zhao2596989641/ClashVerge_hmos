@@ -32,8 +32,10 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
   const { verge, patchVerge } = useVerge()
   const [controller, setController] = useState(clashInfo?.server || '')
   const [secret, setSecret] = useState(clashInfo?.secret || '')
+  // 鸿蒙：应用自身就是通过这个 TCP 控制器控制内核的（ArkTS 没有 unix socket），
+  // 所以「启用外部控制器」不能真的关掉；开关隐藏，这里恒为 true。
   const [enableController, setEnableController] = useState(
-    verge?.enable_external_controller ?? false,
+    IS_OHOS ? true : (verge?.enable_external_controller ?? false),
   )
 
   // 对话框打开时初始化配置
@@ -42,7 +44,9 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
       setOpen(true)
       setController(clashInfo?.server || '')
       setSecret(clashInfo?.secret || '')
-      setEnableController(verge?.enable_external_controller ?? false)
+      setEnableController(
+        IS_OHOS ? true : (verge?.enable_external_controller ?? false),
+      )
     },
     close: () => setOpen(false),
   }))
@@ -52,8 +56,10 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     try {
       setIsSaving(true)
 
-      // 先保存 enable_external_controller 设置
-      await patchVerge({ enable_external_controller: enableController })
+      // 鸿蒙没有“只对第三方关闭”的语义，开关隐藏，也不写这个键
+      if (!IS_OHOS) {
+        await patchVerge({ enable_external_controller: enableController })
+      }
 
       // 如果启用了外部控制器，则保存控制器地址和密钥
       if (enableController) {
@@ -128,6 +134,8 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
     >
       <span data-settings-dialog="controller-viewer" />
       <List>
+        {/* 鸿蒙：应用自身必须使用该控制器，无法“禁用”；该开关直接隐藏（主人 2026-12-01 决定） */}
+        {!IS_OHOS && (
         <ListItem
           data-setting-target="settings.sections.externalController.fields.enable"
           sx={{
@@ -146,6 +154,7 @@ export function ControllerViewer({ ref }: { ref?: Ref<DialogRef> }) {
             disabled={isSaving}
           />
         </ListItem>
+        )}
 
         <ListItem
           data-setting-target="settings.sections.externalController.fields.address"

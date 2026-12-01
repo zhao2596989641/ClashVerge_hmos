@@ -9,19 +9,22 @@ import { HttpClient } from './HttpClient';
  *
  * 上游语义（`src-tauri/src/feat/icon.rs`）：
  *   - `copy_icon_file(path, {name, previous_t, current_t})`：把用户选的图片复制成
- *     `app_home/icons/<name>.<ext>`，并删掉上一次的 `icons/<previous_t>.*`
+ *     `app_home/icons/<name>-<current_t>.<ext>`，并删掉上一次的 `icons/<previous_t>.*`
  *     （前端用 localStorage 记 `icon_<name>_update_time` 当 current_t/previous_t，
  *      目的是换图后 URL 变化，绕过浏览器图片缓存）
  *   - `download_icon_cache(url, name)`：下载到 `icons/cache/<name>`，已存在直接返回
  *   - 两者都**返回本地绝对路径**，前端再 `convertFileSrc()` 换成 `/__asset/...` 由本地服务读
  */
 export class IconService {
+  // ⚠️ 必须是 `filesDir/icons`（= 上游 app_home/icons）：
+  // 前端预览路径是 `join(getAppDir(), 'icons', `${name}-${updateTime}.png`)`，
+  // 落在 `verge/icons` 或改下划线命名都会 404（BUG-105）。
   static iconsDir(): string {
-    return AppCtx.path('verge/icons');
+    return `${AppCtx.filesDir}/icons`;
   }
 
   static cacheDir(): string {
-    return AppCtx.path('verge/icons/cache');
+    return `${AppCtx.filesDir}/icons/cache`;
   }
 
   /** 目录穿越防护，与上游 `normalize_icon_segment` 一致 */
@@ -46,19 +49,17 @@ export class IconService {
     return allowed.indexOf(ext) >= 0 ? ext : 'png';
   }
 
-  /** 删掉 `icons/` 下所有 `<stem>.*`（stem 是 name 或上一次的时间戳） */
-  private static removeByStem(stem: string): void {
-    if (stem.length === 0) {
-      return;
-    }
+  /** 删掉 `icons/` 下同名图标的所有旧文件（新命名 `<name>-*` 与旧命名 `<name>_*`） */
+  private static removeSiblings(iconName: string, keep: string): void {
     const dir = IconService.iconsDir();
     const names = FsUtil.listDir(dir);
     for (let i = 0; i < names.length; i++) {
-      const name = names[i];
-      const dot = name.lastIndexOf('.');
-      const base = dot > 0 ? name.substring(0, dot) : name;
-      if (base === stem) {
-        FsUtil.remove(`${dir}/${name}`);
+      const file = names[i];
+      if (file === keep) {
+        continue;
+      }
+      if (file.indexOf(`${iconName}-`) === 0 || file.indexOf(`${iconName}_`) === 0) {
+        FsUtil.remove(`${dir}/${file}`);
       }
     }
   }
@@ -71,15 +72,15 @@ export class IconService {
    */
   static copyIcon(path: string, info: Record<string, Object | null>): string {
     const name = IconService.safeSegment(`${info['name'] ?? 'common'}`);
-    const previousT = `${info['previous_t'] ?? ''}`.trim();
     const currentT = `${info['current_t'] ?? ''}`.trim();
     if (path.length === 0) {
       throw new Error('icon source path is empty');
     }
     FsUtil.ensureDir(IconService.iconsDir());
 
-    // 目标名优先用 current_t（时间戳），这样 URL 一定变化；name 作为可读前缀
-    const stem = `${name}${currentT.length > 0 ? `_${currentT}` : ''}`;
+    // 命名与上游 `copy_icon_file` 完全一致：`<app_home>/icons/<name>-<current_t>.<ext>`。
+    // 前端 `initIconPath()` 拼的是 `${name}-${updateTime}.png`，必须连字符 + filesDir/icons。
+    const stem = `${name}${currentT.length > 0 ? `-${currentT}` : ''}`;
     const ext = IconService.extOf(path);
     const dest = `${IconService.iconsDir()}/${stem}.${ext}`;
 
@@ -87,9 +88,8 @@ export class IconService {
     if (error.length > 0) {
       throw new Error(`copy icon failed: ${error}`);
     }
-    // 清理同 name 的旧图（含 previous_t 那一次）
-    IconService.removeByStem(name);
-    IconService.removeByStem(previousT);
+    // 清理同名旧图（新命名 + 旧版本下划线命名都给清掉，托盘只认最新一份）
+    IconService.removeSiblings(name, `${stem}.${ext}`);
     Log.i('Icon', `copied -> ${dest}`);
     return dest;
   }

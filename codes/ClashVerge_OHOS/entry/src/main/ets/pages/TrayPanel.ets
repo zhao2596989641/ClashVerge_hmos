@@ -122,6 +122,8 @@ struct TrayPanel {
   @State nodeUdp: boolean = false;
   @State nodeDelay: number = 0;
   @State tunOn: boolean = false;
+  /** 外部控制器端口（读 verge.json；改端口后托盘面板也要跟着走） */
+  private controllerPort: number = CONTROLLER_PORT;
   @State subName: string = '未选择订阅';
   @State subUpdated: string = '';
   @State downSpeed: number = 0;
@@ -378,6 +380,16 @@ struct TrayPanel {
   }
 
   private readSecret(): string {
+    // 优先读「外部控制器」设置里的密钥（改过密钥后 core-secret.txt 已同步，但这里以配置为准）
+    try {
+      const verge = JSON.parse(this.readText('verge/verge.json')) as Record<string, Object | null>;
+      const configured = verge['external_controller_secret'];
+      if (typeof configured === 'string' && (configured as string).trim().length > 0) {
+        return (configured as string).trim();
+      }
+    } catch (e) {
+      // 落到文件兜底
+    }
     return this.readText('verge/core-secret.txt').trim();
   }
 
@@ -385,6 +397,10 @@ struct TrayPanel {
     try {
       const verge = JSON.parse(this.readText('verge/verge.json')) as Record<string, Object | null>;
       this.tunOn = verge['enable_tun_mode'] === true;
+      const controllerPort = verge['external_controller_port'];
+      if (typeof controllerPort === 'number' && (controllerPort as number) > 0) {
+        this.controllerPort = controllerPort as number;
+      }
       const port = verge['verge_mixed_port'];
       if (typeof port === 'number') {
         this.proxyPort = port as number;
@@ -451,7 +467,7 @@ struct TrayPanel {
     if (secret.length > 0) {
       headers['Authorization'] = `Bearer ${secret}`;
     }
-    const url = `http://${CONTROLLER_HOST}:${CONTROLLER_PORT}${path}`;
+    const url = `http://${CONTROLLER_HOST}:${this.controllerPort}${path}`;
     try {
       const result = await HttpClient.request(url, http.RequestMethod.GET, '', headers, 2500);
       if (result.error.length > 0 || result.code !== 200) {
@@ -474,20 +490,21 @@ struct TrayPanel {
    */
   private startStreams(): void {
     const secretOf: () => string = (): string => this.readSecret();
+    const portOf: () => number = (): number => this.controllerPort;
 
-    const traffic = new TrayWs('/traffic', secretOf, (text: string): void => {
+    const traffic = new TrayWs('/traffic', secretOf, portOf, (text: string): void => {
       this.onTrafficFrame(text);
     });
     traffic.start();
     this.wsTraffic = traffic;
 
-    const memory = new TrayWs('/memory', secretOf, (text: string): void => {
+    const memory = new TrayWs('/memory', secretOf, portOf, (text: string): void => {
       this.onMemoryFrame(text);
     });
     memory.start();
     this.wsMemory = memory;
 
-    const connections = new TrayWs('/connections', secretOf, (text: string): void => {
+    const connections = new TrayWs('/connections', secretOf, portOf, (text: string): void => {
       this.onConnectionsFrame(text);
     });
     connections.start();
@@ -862,7 +879,7 @@ struct TrayPanel {
     }
     const body = JSON.stringify({ mode: mode });
     const result = await HttpClient.request(
-      `http://${CONTROLLER_HOST}:${CONTROLLER_PORT}/configs`,
+      `http://${CONTROLLER_HOST}:${this.controllerPort}/configs`,
       http.RequestMethod.PATCH, body, headers, 2500);
     Log.i('TrayPanel', `set mode ${mode}: code=${result.code} error=${result.error}`);
     if (result.code === 204 || result.code === 200) {

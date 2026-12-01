@@ -2,7 +2,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { webSocket } from '@kit.NetworkKit';
 
-import { CONTROLLER_HOST, CONTROLLER_PORT } from '../common/Constants';
+import { CONTROLLER_HOST } from '../common/Constants';
 import { Log } from '../common/Logger';
 
 /**
@@ -21,6 +21,7 @@ import { Log } from '../common/Logger';
 export class TrayWs {
   private endpoint: string;
   private secretOf: () => string;
+  private portOf: () => number;
   private onText: (text: string) => void;
   private socket: webSocket.WebSocket | null = null;
   private closed: boolean = false;
@@ -31,9 +32,11 @@ export class TrayWs {
   private readonly retryMs: number = 3000;
   private readonly errorLogGapMs: number = 10000;
 
-  constructor(endpoint: string, secretOf: () => string, onText: (text: string) => void) {
+  constructor(endpoint: string, secretOf: () => string, portOf: () => number,
+    onText: (text: string) => void) {
     this.endpoint = endpoint;
     this.secretOf = secretOf;
+    this.portOf = portOf;
     this.onText = onText;
   }
 
@@ -114,7 +117,7 @@ export class TrayWs {
       header['Authorization'] = `Bearer ${token}`;
     }
     const suffix = token.length > 0 ? `?token=${token}` : '';
-    const url = `ws://${CONTROLLER_HOST}:${CONTROLLER_PORT}${this.endpoint}${suffix}`;
+    const url = `ws://${CONTROLLER_HOST}:${this.portOf()}${this.endpoint}${suffix}`;
     const options: webSocket.WebSocketRequestOptions = { header: header };
     socket.connect(url, options).catch((e: Object): void => {
       this.connecting = false;

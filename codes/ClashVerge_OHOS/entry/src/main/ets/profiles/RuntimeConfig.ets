@@ -1,7 +1,9 @@
 import { AppCtx } from '../common/AppCtx';
-import { CONTROLLER_PORT, FILE_RUNTIME_YAML } from '../common/Constants';
+import { FILE_RUNTIME_YAML, LOCAL_SERVER_PORT } from '../common/Constants';
 import { FsUtil } from '../common/FsUtil';
 import { Log } from '../common/Logger';
+import { WebOrigin } from '../common/WebOrigin';
+import { ControllerInfo } from '../core/ControllerInfo';
 import { VergeConfig } from '../config/VergeConfig';
 import { ProfileStore } from './ProfileStore';
 
@@ -105,12 +107,51 @@ export class RuntimeConfig {
     }
   }
 
-  /** 我们强制生效的顶层字段（覆盖订阅里的同名项） */
-  private static overrides(secret: string, verge: VergeConfig): Record<string, Object | null> {
+  /**
+   * external-controller 的 CORS 配置。
+   *
+   * 用户可以在设置里改 allow-origins / allow-private-network；但页面本身是从
+   * `http://127.0.0.1:<LocalServer 端口>` 跨源访问 9090 的，所以**必须**把页面 origin
+   * 追加进去，否则用户一改白名单，整个应用的 REST/WS 全被 CORS 拦掉（界面“连不上内核”）。
+   */
+  private static corsOf(saved: Record<string, Object | null>): Record<string, Object | null> {
     const cors: Record<string, Object | null> = {};
     const allowOrigins: string[] = ['*'];
+    let allowPrivate = true;
+    const raw = saved['external-controller-cors'];
+    if (raw !== undefined && raw !== null && typeof raw === 'object') {
+      const obj = raw as Record<string, Object | null>;
+      const origins = obj['allow-origins'];
+      if (Array.isArray(origins)) {
+        const list = origins as Object[];
+        allowOrigins.length = 0;
+        for (let i = 0; i < list.length; i++) {
+          if (typeof list[i] === 'string' && (list[i] as string).length > 0) {
+            allowOrigins.push(list[i] as string);
+          }
+        }
+        if (allowOrigins.length === 0) {
+          allowOrigins.push('*');
+        }
+      }
+      if (typeof obj['allow-private-network'] === 'boolean') {
+        allowPrivate = obj['allow-private-network'] as boolean;
+      }
+    }
+    if (allowOrigins.indexOf('*') < 0) {
+      const port = WebOrigin.port > 0 ? WebOrigin.port : LOCAL_SERVER_PORT;
+      const origin = `http://127.0.0.1:${port}`;
+      if (allowOrigins.indexOf(origin) < 0) {
+        allowOrigins.push(origin);
+      }
+    }
     cors['allow-origins'] = allowOrigins;
-    cors['allow-private-network'] = true;
+    cors['allow-private-network'] = allowPrivate;
+    return cors;
+  }
+
+  /** 我们强制生效的顶层字段（覆盖订阅里的同名项） */
+  private static overrides(secret: string, verge: VergeConfig): Record<string, Object | null> {
 
     const out: Record<string, Object | null> = {};
     // 先放用户改过、需要持久生效的项（优先级低于下面几条强制项）
@@ -146,9 +187,10 @@ export class RuntimeConfig {
     if (out['log-level'] === undefined) {
       out['log-level'] = 'info';
     }
-    out['external-controller'] = `127.0.0.1:${CONTROLLER_PORT}`;
-    out['secret'] = secret;
-    out['external-controller-cors'] = cors;
+    // 控制器地址/密钥来自「外部控制器」设置（真配置；缺省 127.0.0.1:9090 + 自动生成的密钥）
+    out['external-controller'] = `${ControllerInfo.getHost()}:${ControllerInfo.getPort()}`;
+    out['secret'] = secret.length > 0 ? secret : ControllerInfo.getSecret();
+    out['external-controller-cors'] = RuntimeConfig.corsOf(saved);
     // TUN 段：start_tun 会在 mergeTun 里强制这些值，这里提前写进 base config，
     // 让 /configs 与设置弹窗显示的值和**实际生效值**一致（否则弹窗显示 MTU 1500/mips? 不一致）。
     const tun: Record<string, Object | null> = {};

@@ -4,6 +4,7 @@ import { statusBarManager } from '@kit.DeskTopExtensionKit';
 import { image } from '@kit.ImageKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 
+import { AppCtx } from '../common/AppCtx';
 import { BUNDLE_NAME } from '../common/Constants';
 import { AppBridge } from '../bridge/AppBridge';
 import { Log } from '../common/Logger';
@@ -29,6 +30,8 @@ export class TrayIcon {
   private showHandler: (() => void) | null = null;
   private bgHeld: boolean = false;
   private trayEvent: string = 'main_window';
+  /** 当前 TUN 状态（重装托盘/重新解析图标时要用） */
+  private tunState: boolean = false;
 
   static get(): TrayIcon {
     if (TrayIcon.instance === null) {
@@ -47,9 +50,7 @@ export class TrayIcon {
     }
     this.ctx = ctx;
     try {
-      const white = await this.loadIcon('icons/tray_white.png');
-      const black = await this.loadIcon('icons/tray_black.png');
-      const icons: statusBarManager.StatusBarIcon = { white: white, black: black };
+      const icons = await this.resolveIcons(this.tunState);
       this.trayEvent = this.readTrayEvent();
       const showMenu = this.trayEvent === 'tray_menu';
       const quick: statusBarManager.QuickOperation = {
@@ -161,6 +162,130 @@ export class TrayIcon {
       Log.w('Tray', `reinstall for tray_event failed: ${Log.err(e)}`);
     });
     Log.i('Tray', `tray_event applied: ${event}`);
+  }
+
+  /**
+   * 按 TUN 状态刷新托盘图标。
+   *
+   * 规则（主人 2026-12-01 定）：
+   *   - 不开启 TUN：用「常规托盘图标」（`common_tray_icon`，用户没设置就用包内默认白/黑图）；
+   *   - 开启 TUN：用「TUN 模式托盘图标」（`tun_tray_icon`），没设置则退回常规图标。
+   * 自定义图是单张 PNG/ICO，同时作为 white/black 两套（系统按壁纸深浅二选一，
+   * 用户自己的图通常本身就是适配深浅的彩色图）。
+   */
+  async refresh(tunOn: boolean): Promise<void> {
+    this.tunState = tunOn;
+    const ctx = this.ctx;
+    if (!this.added || ctx === null) {
+      return;
+    }
+    try {
+      const icons = await this.resolveIcons(tunOn);
+      statusBarManager.updateStatusBarIcon(ctx, icons);
+      Log.i('Tray', `icon refreshed tun=${tunOn}`);
+    } catch (e) {
+      Log.w('Tray', `refresh icon failed: ${Log.err(e as Object)}`);
+    }
+  }
+
+  /** 解析当前应使用的图标：自定义图优先，否则用包内默认 white/black */
+  private async resolveIcons(tunOn: boolean): Promise<statusBarManager.StatusBarIcon> {
+    const custom = tunOn ? this.findCustomIcon('tun') : null;
+    const fallbackCommon = custom === null ? this.findCustomIcon('common') : null;
+    const chosen = custom !== null ? custom : fallbackCommon;
+    if (chosen !== null) {
+      const pixel = await this.loadFileIcon(chosen);
+      const customIcons: statusBarManager.StatusBarIcon = { white: pixel, black: pixel };
+      return customIcons;
+    }
+    const white = await this.loadIcon('icons/tray_white.png');
+    const black = await this.loadIcon('icons/tray_black.png');
+    const icons: statusBarManager.StatusBarIcon = { white: white, black: black };
+    return icons;
+  }
+
+  /**
+   * 找用户自选图：`<filesDir>/icons/<name>-<时间戳>.<ext>`（上游约定）。
+   * 兼容旧版落在 `verge/icons/<name>_<时间戳>.<ext>` 的文件。取最新一份。
+   */
+  private findCustomIcon(name: string): string | null {
+    const enabled = this.readVergeBool(name === 'tun' ? 'tun_tray_icon' : 'common_tray_icon');
+    if (!enabled) {
+      return null;
+    }
+    const dirs: string[] = [`${AppCtx.filesDir}/icons`, `${AppCtx.filesDir}/verge/icons`];
+    let best = '';
+    for (let d = 0; d < dirs.length; d++) {
+      const dir = dirs[d];
+      let names: string[] = [];
+      try {
+        names = fs.listFileSync(dir);
+      } catch (e) {
+        continue;
+      }
+      for (let i = 0; i < names.length; i++) {
+        const file = names[i];
+        if (file === 'cache') {
+          continue;
+        }
+        const isNewStyle = file.indexOf(`${name}-`) === 0;
+        const isLegacy = file.indexOf(`${name}_`) === 0;
+        if (!isNewStyle && !isLegacy) {
+          continue;
+        }
+        const dot = file.lastIndexOf('.');
+        if (dot < 0) {
+          continue;
+        }
+        const ext = file.substring(dot + 1).toLowerCase();
+        if (['png', 'ico', 'jpg', 'jpeg', 'webp', 'bmp', 'svg'].indexOf(ext) < 0) {
+          continue;
+        }
+        if (file > best) {
+          best = file;
+        }
+      }
+    }
+    if (best.length === 0) {
+      return null;
+    }
+    // 找到后按目录优先级回拼绝对路径（两个目录不重名，重新扫一次确认）
+    const candidates: string[] = [`${AppCtx.filesDir}/icons/${best}`, `${AppCtx.filesDir}/verge/icons/${best}`];
+    for (let i = 0; i < candidates.length; i++) {
+      if (fs.accessSync(candidates[i])) {
+        return candidates[i];
+      }
+    }
+    return null;
+  }
+
+  private readVergeBool(key: string): boolean {
+    try {
+      const raw = fs.readTextSync(`${AppCtx.filesDir}/verge/verge.json`);
+      const data = JSON.parse(raw) as Record<string, Object | null>;
+      return data[key] === true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  private async loadFileIcon(path: string): Promise<image.PixelMap> {
+    const file = fs.openSync(path, fs.OpenMode.READ_ONLY);
+    try {
+      const stat = fs.statSync(path);
+      const buffer = new ArrayBuffer(stat.size);
+      fs.readSync(file.fd, buffer);
+      const source = image.createImageSource(buffer);
+      const options: image.DecodingOptions = {
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
+        editable: false,
+      };
+      const pixelMap = await source.createPixelMap(options);
+      source.release();
+      return pixelMap;
+    } finally {
+      fs.closeSync(file);
+    }
   }
 
   private async loadIcon(rawPath: string): Promise<image.PixelMap> {

@@ -101,6 +101,12 @@ export class VergeConfig {
     cfg['enable_hover_jump_navigator'] = false;
     cfg['hover_jump_navigator_delay'] = 300;
     cfg['enable_external_controller'] = true;
+    // 外部控制器真配置：端口与密钥（密钥为空 = 用 verge/core-secret.txt 里自动生成的那份）。
+    // 前端「外部控制器」弹窗保存后由 AppBridge 落到这两个键，RuntimeConfig/WS/托盘进程都读它。
+    cfg['external_controller_port'] = 9090;
+    cfg['external_controller_secret'] = '';
+    // 「优先使用系统标题栏」：false = 现状（隐藏标题栏 + 系统三键 + header 避让）
+    cfg['prefer_system_titlebar'] = false;
     cfg['tray_icon'] = '';
     cfg['verge_redir_port'] = 7895;
     cfg['verge_redir_enabled'] = false;

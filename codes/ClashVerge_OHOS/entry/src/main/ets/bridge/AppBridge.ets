@@ -7,6 +7,7 @@ import { connection, http } from '@kit.NetworkKit';
 
 import { AppCtx } from '../common/AppCtx';
 import { AppTheme } from '../common/AppTheme';
+import { WindowChrome } from '../common/WindowChrome';
 import {
   APP_VERSION_NAME,
   BUNDLE_NAME,
@@ -21,6 +22,7 @@ import { FsUtil } from '../common/FsUtil';
 import { Log } from '../common/Logger';
 import { VergeConfig } from '../config/VergeConfig';
 import { BackgroundKeeper } from '../core/BackgroundKeeper';
+import { ControllerInfo } from '../core/ControllerInfo';
 import { CoreHost } from '../core/CoreHost';
 import { BackupScheduler } from '../core/BackupScheduler';
 import { BackupService } from '../core/BackupService';
@@ -56,7 +58,6 @@ class PortCandidate {
 
 export class AppBridge {
   private static verge: VergeConfig | null = null;
-  private static secret: string = '';
   private static clashMode: string = 'rule';
   private static context: common.UIAbilityContext | null = null;
   private static activeBridge: JsBridge | null = null;
@@ -74,7 +75,15 @@ export class AppBridge {
     AppBridge.activeBridge = bridge;
     if (AppBridge.verge === null) {
       AppBridge.verge = new VergeConfig(AppCtx.filesDir);
-      AppBridge.secret = AppBridge.loadOrCreateSecret();
+      // 控制器真源：verge.json 配置优先；密钥为空时用首次启动生成的 core-secret.txt
+      const fileSecret = AppBridge.loadOrCreateSecret();
+      const configuredSecret = AppBridge.verge.getString('external_controller_secret', '');
+      const effectiveSecret = configuredSecret.length > 0 ? configuredSecret : fileSecret;
+      let effectivePort = AppBridge.verge.getNumber('external_controller_port', CONTROLLER_PORT);
+      if (!Number.isInteger(effectivePort) || effectivePort <= 0 || effectivePort > 65535) {
+        effectivePort = CONTROLLER_PORT;
+      }
+      ControllerInfo.apply('127.0.0.1', effectivePort, effectiveSecret);
       // 日志设置（app_log_level / app_log_max_size / app_log_max_count / auto_log_clean）
       AppBridge.applyLogSettings(AppBridge.verge);
       // Geo 数据更新成功后重载内核（规则里的 GEOSITE/GEOIP 才会立刻生效）
@@ -87,7 +96,10 @@ export class AppBridge {
       FsUtil.ensureDir(AppCtx.path(DIR_RUNTIME));
     }
     const verge = AppBridge.verge;
-    MihomoBridge.install(bridge, AppBridge.secret);
+    MihomoBridge.install(bridge, ControllerInfo.getSecret());
+    MihomoBridge.setController(ControllerInfo.getHost(), ControllerInfo.getPort());
+    // install() 内部用默认 9090 设置过 WS 宿主；配置端口不同时必须再同步一次
+    MihomoBridge.syncWsController();
 
     AppBridge.installApp(bridge, verge);
     AppBridge.installClash(bridge, verge);
@@ -180,10 +192,35 @@ export class AppBridge {
     }
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
-    const path = RuntimeConfig.write(AppBridge.secret, cfg, content);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), cfg, content);
     CoreHost.forceApplyConfig(path);
     AppBridge.replaySelections();
     Log.i('CoreHost', 'runtime force reloaded');
+  }
+
+  /**
+   * 等待新控制器可用（改端口/密钥后的自检 + 回滚依据）。
+   * 用 `/version` 探活：能 200 说明监听 + secret 都对了。
+   */
+  private static async waitControllerReady(port: number, secret: string, timeoutMs: number): Promise<boolean> {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const headers: Record<string, string> = {};
+      if (secret.length > 0) {
+        headers['Authorization'] = `Bearer ${secret}`;
+      }
+      const result = await HttpClient.request(`http://127.0.0.1:${port}/version`,
+        http.RequestMethod.GET, '', headers, 1500);
+      if (result.error.length === 0 && result.code === 200) {
+        return true;
+      }
+      await new Promise<void>((resolve: () => void): void => {
+        setTimeout((): void => {
+          resolve();
+        }, 500);
+      });
+    }
+    return false;
   }
 
   /** 保存端口前探测：返回 conflict 结果对象，null 表示都没占用 */
@@ -244,7 +281,31 @@ export class AppBridge {
   }
 
   static getSecret(): string {
-    return AppBridge.secret;
+    return ControllerInfo.getSecret();
+  }
+
+  /** 页面就绪后把标题栏模式同步给前端（决定 header 是否留 150px 避让） */
+  static onPageReady(): void {
+    AppBridge.pushTitlebarMode();
+  }
+
+  private static pushTitlebarMode(): void {
+    const bridgeRef = AppBridge.activeBridge;
+    if (bridgeRef === null) {
+      return;
+    }
+    WindowChrome.pushToPage((script: string): void => {
+      bridgeRef.runJs(script);
+    });
+  }
+
+  /** 按当前 TUN 状态刷新托盘图标（自定义图 / TUN 状态图） */
+  static syncTrayIcon(): void {
+    const cfg = AppBridge.verge;
+    const tunOn = cfg !== null && cfg.getBool('enable_tun_mode', false) && TunController.isRunning();
+    TrayIcon.get().refresh(tunOn).catch((e: Object) => {
+      Log.w('Tray', `refresh icon failed: ${Log.err(e)}`);
+    });
   }
 
   // ---------------- 应用 / 系统 ----------------
@@ -270,7 +331,20 @@ export class AppBridge {
 
     bridge.register('get_system_hostname', async (): Promise<Object | null> => deviceInfo.marketName);
 
-    bridge.register('get_verge_config', async (): Promise<Object | null> => verge.get());
+    bridge.register('get_verge_config', async (): Promise<Object | null> => {
+      // 密钥不通过这个命令下发：控制器弹窗走 get_clash_info（上游也是这么给的），
+      // 其余界面不需要明文密钥，少一个暴露面。
+      const snapshot = verge.get();
+      const out: Record<string, Object | null> = {};
+      const keys = Object.keys(snapshot);
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i] === 'external_controller_secret') {
+          continue;
+        }
+        out[keys[i]] = snapshot[keys[i]];
+      }
+      return out;
+    });
 
     bridge.register('patch_verge_config', async (args: Record<string, Object>): Promise<Object | null> => {
       const payload = args['payload'] as Record<string, Object | null>;
@@ -297,6 +371,16 @@ export class AppBridge {
       const trayEvent = payload['tray_event'];
       if (typeof trayEvent === 'string') {
         TrayIcon.get().applyTrayEvent(trayEvent as string);
+      }
+      // 「优先使用系统标题栏」：true = 显示系统标题栏，false = 现状（沉浸式 + header 避让）
+      const preferSystemTitlebar = payload['prefer_system_titlebar'];
+      if (typeof preferSystemTitlebar === 'boolean') {
+        WindowChrome.setPreferSystem(preferSystemTitlebar as boolean);
+        AppBridge.pushTitlebarMode();
+      }
+      // 托盘图标相关键：common_tray_icon / tun_tray_icon 变化后立即重载图标
+      if (payload['common_tray_icon'] !== undefined || payload['tun_tray_icon'] !== undefined) {
+        AppBridge.syncTrayIcon();
       }
       AppBridge.syncHotkeys();
       const after = verge.getBool('enable_tun_mode', false);
@@ -417,7 +501,7 @@ export class AppBridge {
         // 端口是运行时配置项：只落盘不重载的话界面显示新端口、内核还监听旧端口。
         const current = ProfileStore.current();
         const content = current === null ? '' : ProfileStore.readContent(current.uid);
-        const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+        const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
         CoreHost.forceApplyConfig(path);
         // 让前端重新拉 get_clash_info / get_proxy_view，避免设置页仍显示旧端口
         const bridgeRef = AppBridge.activeBridge;
@@ -465,7 +549,7 @@ export class AppBridge {
     }
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
-    const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
     // 左下角常驻提示：冷启动时内核还在加载（尤其在首次释放 geo/大订阅时）。
     const wasReady = CoreHost.alive();
     AppBridge.emitNotice(wasReady ? '' : 'core_loading::start');
@@ -483,6 +567,7 @@ export class AppBridge {
     ProfileStore.defaultProxyPort = verge.getNumber('verge_mixed_port', 7890);
     // 冷启动后内核里的分组选择是订阅默认值：把上次手选的节点回放回去
     AppBridge.replaySelections();
+    AppBridge.syncTrayIcon();
   }
 
   /**
@@ -859,7 +944,7 @@ export class AppBridge {
     }
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
-    const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
     CoreHost.forceApplyConfig(path);
     AppBridge.replaySelections();
     Log.i('Hotkey', 'profiles reactivated');
@@ -986,7 +1071,7 @@ export class AppBridge {
       await AppBridge.persistLiveMode();
       const current = ProfileStore.current();
       const content = current === null ? '' : ProfileStore.readContent(current.uid);
-      const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+      const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
       const error = await TunController.start(path, 'mips', ctx);
       if (error.length > 0) {
         const revert: Record<string, Object | null> = {};
@@ -1012,6 +1097,8 @@ export class AppBridge {
       }, 1200);
     }
     AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
+    // 托盘图标：TUN 开/关要换成对应图标（未配置自定义图时用默认图标）
+    AppBridge.syncTrayIcon();
     // 让前端重新拉运行态/配置；TUN 开关读的是 verge.enable_tun_mode，必须同时刷新
     AppBridge.notifyClashConfigChanged();
   }
@@ -1087,7 +1174,7 @@ export class AppBridge {
       for (let i = 0; i < groups.length; i++) {
         const group = groups[i];
         const body = JSON.stringify({ name: map[group] });
-        const url = `http://127.0.0.1:${CONTROLLER_PORT}/proxies/${encodeURIComponent(group)}`;
+        const url = `${ControllerInfo.baseUrl()}/proxies/${encodeURIComponent(group)}`;
         HttpClient.request(url, http.RequestMethod.PUT, body, AppBridge.coreHeaders(), 5000)
           .catch((e: Object) => {
             Log.w('Proxy', `replay ${group} failed: ${Log.err(e)}`);
@@ -1103,7 +1190,7 @@ export class AppBridge {
   private static async applyRuntime(verge: VergeConfig): Promise<string> {
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
-    const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
     if (!RuntimeConfig.lastChanged) {
       // 内容与磁盘一致（前端常在几秒内连触发好几次）→ 不要重载内核。
       // 一次 reload 就是整核重启：监听器全断、现有连接被踢。
@@ -1178,7 +1265,7 @@ export class AppBridge {
     AppBridge.reconcileDnsOverride(ProfileStore.currentUid());
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
-    const path = RuntimeConfig.write(AppBridge.secret, cfg, content);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), cfg, content);
     CoreHost.forceApplyConfig(path);
     AppBridge.replaySelections();
     await AppBridge.reconcileRuntime();
@@ -1211,6 +1298,8 @@ export class AppBridge {
       await TunController.stop();
       await BackgroundKeeper.stop(ctx);
     }
+    // 校准完成后刷新托盘图标（TUN 状态可能来自上一次会话）
+    AppBridge.syncTrayIcon();
   }
 
   /** 托盘菜单 → 前端 HashRouter 页面 */
@@ -1287,8 +1376,8 @@ export class AppBridge {
       info['mixed_port'] = verge.getNumber('verge_mixed_port', 7890);
       info['socks_port'] = verge.getNumber('verge_socks_port', 7891);
       info['port'] = verge.getNumber('verge_port', 7897);
-      info['server'] = `127.0.0.1:${CONTROLLER_PORT}`;
-      info['secret'] = AppBridge.secret;
+      info['server'] = `${ControllerInfo.getHost()}:${ControllerInfo.getPort()}`;
+      info['secret'] = ControllerInfo.getSecret();
       return info;
     });
 
@@ -1353,14 +1442,97 @@ export class AppBridge {
         // 否则第二次改设置会把第一次的改动冲掉。
         // 这份文件由 RuntimeConfig.overrides() 合并进运行时配置，重载后仍然生效。
         const patch = payload as Record<string, Object | null>;
+
+        // ---- 外部控制器地址/密钥：真配置 ----
+        // mihomo 的 `PATCH /configs` schema 里根本没有 external-controller / secret 字段，
+        // 直接转发等于假保存。这里落到 verge.json（唯一真源），同步刷新所有 REST/WS 客户端，
+        // 再强制重载内核让控制器在新端口/密钥上重建。
+        const extRaw = patch['external-controller'];
+        const secRaw = patch['secret'];
+        if (typeof extRaw === 'string' || typeof secRaw === 'string') {
+          let nextPort = ControllerInfo.getPort();
+          if (typeof extRaw === 'string' && (extRaw as string).trim().length === 0) {
+            // 上游“关闭外部控制器”时会发空串；鸿蒙侧应用自身必须保留控制器，
+            // 这里忽略该分支（开关已隐藏，正常不会走到）。
+            Log.w('Clash', 'ignore empty external-controller (required by app itself)');
+            return null;
+          }
+          if (typeof extRaw === 'string') {
+            const parsed = ControllerInfo.parseLoopbackAddress(extRaw as string);
+            if (parsed < 0) {
+              throw new Error('外部控制器只允许回环地址，格式 127.0.0.1:端口');
+            }
+            if (parsed !== nextPort) {
+              const free = await PortProbe.isAvailable('tcp', '127.0.0.1', parsed);
+              if (!free) {
+                throw new Error(`端口 ${parsed} 已被占用`);
+              }
+              nextPort = parsed;
+            }
+          }
+          let nextSecret = ControllerInfo.getSecret();
+          if (typeof secRaw === 'string' && (secRaw as string).trim().length > 0) {
+            nextSecret = (secRaw as string).trim();
+          }
+          const prevPort = ControllerInfo.getPort();
+          const prevSecret = ControllerInfo.getSecret();
+          const persist: Record<string, Object | null> = {};
+          persist['external_controller_port'] = nextPort;
+          persist['external_controller_secret'] = nextSecret;
+          verge.patch(persist);
+          // core-secret.txt 是首次启动生成、备份/外部工具也可能读它，保持同步
+          FsUtil.writeText(AppCtx.path('verge/core-secret.txt'), nextSecret);
+          ControllerInfo.apply('127.0.0.1', nextPort, nextSecret);
+          MihomoBridge.setController(ControllerInfo.getHost(), ControllerInfo.getPort());
+          MihomoBridge.setSecret(nextSecret);
+          MihomoBridge.syncWsController();
+          BackupScheduler.noteChange();
+          // 控制器监听只在 hub.Parse 时建立：必须重载内核
+          AppBridge.forceReloadRuntime();
+          // 新端口/密钥如果真的监听成功，/version 会立刻可用；失败则回滚，
+          // 否则应用会永久失去控制内核的通道（只能重装/清数据恢复）。
+          const ready = await AppBridge.waitControllerReady(nextPort, nextSecret, 20000);
+          if (!ready) {
+            Log.e('Clash', `controller not ready on ${nextPort}, rollback to ${prevPort}`);
+            const revert: Record<string, Object | null> = {};
+            revert['external_controller_port'] = prevPort;
+            revert['external_controller_secret'] = prevSecret;
+            verge.patch(revert);
+            FsUtil.writeText(AppCtx.path('verge/core-secret.txt'), prevSecret);
+            ControllerInfo.apply('127.0.0.1', prevPort, prevSecret);
+            MihomoBridge.setController(ControllerInfo.getHost(), ControllerInfo.getPort());
+            MihomoBridge.setSecret(prevSecret);
+            MihomoBridge.syncWsController();
+            AppBridge.forceReloadRuntime();
+            throw new Error('控制器未能在新端口/密钥上启动，已回滚到原配置');
+          }
+          // 托盘面板（独立进程）读的是 verge.json，推一次状态让它立刻换端口
+          AppBridge.notifyClashConfigChanged();
+          Log.i('Clash', `external controller updated to ${ControllerInfo.getHost()}:${nextPort}`);
+          return null;
+        }
+
+        // ---- TUN 段一律不下发内核（BUG-115）----
+        // 前端 TUN 弹窗的 payload 没有 `enable` 字段，而 mihomo 的 tunSchema.Enable 是非指针
+        // bool，缺省会被当成 false → ReCreateTun 直接 closeTunListener()，把运行中的 TUN 拆掉。
+        // TUN 的真实参数由 VpnExtension/mergeTun 决定，这里下发也没有意义，安全起见直接剔除。
+        const forward: Record<string, Object | null> = {};
         const merged = AppBridge.readClashConfigFile();
         const keys = Object.keys(patch);
         for (let i = 0; i < keys.length; i++) {
-          merged[keys[i]] = patch[keys[i]];
+          const key = keys[i];
+          if (key === 'tun') {
+            Log.w('Clash', 'ignore tun patch from settings: TUN params are owned by VpnExtension');
+            continue;
+          }
+          merged[key] = patch[key];
+          forward[key] = patch[key];
         }
         FsUtil.writeTextSafely(AppCtx.path('verge/clash-config.json'), JSON.stringify(merged));
         BackupScheduler.noteChange();
-        await AppBridge.patchCoreConfig(patch);
+        if (Object.keys(forward).length > 0) {
+          await AppBridge.patchCoreConfig(forward);
+        }
       }
       return null;
     });
@@ -1454,7 +1626,7 @@ export class AppBridge {
       // 之前是 fire-and-forget，前端 toast 立刻弹"已重启"，其实内核还在重建。
       const current = ProfileStore.current();
       const content = current === null ? '' : ProfileStore.readContent(current.uid);
-      const path = RuntimeConfig.write(AppBridge.secret, verge, content);
+      const path = RuntimeConfig.write(ControllerInfo.getSecret(), verge, content);
       const started = Date.now();
       CoreHost.forceApplyConfig(path);
       Log.i('CoreHost', 'restart_core: force reload requested (ReCreate)');
@@ -1614,7 +1786,7 @@ export class AppBridge {
    */
   private static async applyProxySelection(group: string, proxyName: string, unfix: boolean): Promise<void> {
     const startedAt = Date.now();
-    const url = `http://127.0.0.1:${CONTROLLER_PORT}/proxies/${encodeURIComponent(group)}`;
+    const url = `${ControllerInfo.baseUrl()}/proxies/${encodeURIComponent(group)}`;
     if (unfix) {
       const del = await HttpClient.request(url, http.RequestMethod.DELETE, '',
         AppBridge.coreHeaders(), 15000);
@@ -1648,16 +1820,11 @@ export class AppBridge {
   }
 
   private static coreHeaders(): Record<string, string> {
-    const headers: Record<string, string> = {};
-    headers['Content-Type'] = 'application/json';
-    if (AppBridge.secret.length > 0) {
-      headers['Authorization'] = `Bearer ${AppBridge.secret}`;
-    }
-    return headers;
+    return ControllerInfo.headers();
   }
 
   private static async patchCoreConfig(payload: Record<string, Object | null>): Promise<void> {
-    const url = `http://127.0.0.1:${CONTROLLER_PORT}/configs`;
+    const url = `${ControllerInfo.baseUrl()}/configs`;
     // compatibleSdkVersion 已对齐 26，PATCH 枚举合法，直接用原生枚举（有类型保障）
     const result = await HttpClient.request(url, http.RequestMethod.PATCH, JSON.stringify(payload),
       AppBridge.coreHeaders(), 4000);
@@ -1667,7 +1834,7 @@ export class AppBridge {
   }
 
   private static async readCoreConfig(): Promise<Record<string, Object | null> | null> {
-    const url = `http://127.0.0.1:${CONTROLLER_PORT}/configs`;
+    const url = `${ControllerInfo.baseUrl()}/configs`;
     // 6s：同上，测速期间控制器响应会慢
     const result = await HttpClient.request(url, http.RequestMethod.GET, '', AppBridge.coreHeaders(), 6000);
     if (result.error.length > 0 || result.code !== 200) {
@@ -2145,13 +2312,10 @@ export class AppBridge {
     if (!CoreHost.alive()) {
       return AppBridge.emptyProxyView();
     }
-    const headers: Record<string, string> = {};
-    if (AppBridge.secret.length > 0) {
-      headers['Authorization'] = `Bearer ${AppBridge.secret}`;
-    }
+    const headers: Record<string, string> = ControllerInfo.headers();
     // 8s：内核在跑批量测速时 /proxies 可能被拖到 4s+（真机日志 18:14:08 就超时过），
     // 4s 会让代理页直接变空。
-    const res = await HttpClient.request(`http://127.0.0.1:${CONTROLLER_PORT}/proxies`,
+    const res = await HttpClient.request(`${ControllerInfo.baseUrl()}/proxies`,
       http.RequestMethod.GET, '', headers, 8000);
     if (res.code !== 200 || res.body.length === 0) {
       return AppBridge.emptyProxyView();
@@ -2521,7 +2685,7 @@ export class AppBridge {
         }
         // 类型从内核拿（拿不到就留空，UI 只是少了类型标签）
         const types: Record<string, string> = {};
-        const result = await HttpClient.request(`http://127.0.0.1:${CONTROLLER_PORT}/proxies`,
+        const result = await HttpClient.request(`${ControllerInfo.baseUrl()}/proxies`,
           http.RequestMethod.GET, '', AppBridge.coreHeaders(), 6000);
         if (result.code === 200 && result.body.length > 0) {
           try {

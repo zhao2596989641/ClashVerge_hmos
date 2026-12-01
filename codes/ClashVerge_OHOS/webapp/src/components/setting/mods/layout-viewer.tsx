@@ -20,7 +20,6 @@ import { useTranslation } from 'react-i18next'
 import { BaseDialog, DialogRef, Switch, TooltipIcon } from '@/components/base'
 import { DEFAULT_HOVER_DELAY } from '@/components/proxy/proxy-group-navigator'
 import { useVerge } from '@/hooks/use-verge'
-import { useWindowDecorations } from '@/hooks/use-window'
 import { copyIconFile, getAppDir } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
@@ -59,8 +58,6 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
   const [commonIcon, setCommonIcon] = useState('')
   const [sysproxyIcon, setSysproxyIcon] = useState('')
   const [tunIcon, setTunIcon] = useState('')
-
-  const { decorated, toggleDecorations } = useWindowDecorations()
 
   useEffect(() => {
     initIconPath()
@@ -124,6 +121,9 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
     >
       <span data-settings-dialog="layout-viewer" />
       <List>
+        {/* 「优先使用系统标题栏」在鸿蒙是**真配置**（存 verge.json 的 prefer_system_titlebar）：
+            打开 = 显示系统标题栏、页面 header 不再避让；关闭 = 隐藏标题栏 + 系统三键 + 150px 避让。
+            不再走 Tauri 的 window decorations（那条链路在 ArkWeb 里没有实现）。 */}
         <Item data-setting-target="settings.components.verge.layout.fields.preferSystemTitlebar">
           <ListItemText
             primary={t(
@@ -131,13 +131,12 @@ export const LayoutViewer = forwardRef<DialogRef>((_, ref) => {
             )}
           />
           <GuardState
-            value={decorated}
+            value={verge?.prefer_system_titlebar ?? false}
             valueProps="checked"
             onCatch={onError}
             onFormat={onSwitchFormat}
-            onChange={async () => {
-              await toggleDecorations()
-            }}
+            onChange={(e) => onChangeData({ prefer_system_titlebar: e })}
+            onGuard={(e) => patchVerge({ prefer_system_titlebar: e })}
           >
             <Switch edge="end" />
           </GuardState>

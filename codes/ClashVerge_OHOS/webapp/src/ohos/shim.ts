@@ -328,9 +328,9 @@ const HIDDEN_HINTS: RegExp[] = [
 ];
 
 // 仍然保留但置灰 + 标注的（点击会提示）
+// 注意：preferSystemTitlebar 已由原生实现成真配置（verge.prefer_system_titlebar），不要再放这里。
 const UNSUPPORTED_HINTS: RegExp[] = [
   /service-uninstall/iu,
-  /preferSystemTitlebar/iu,
 ];
 
 // 说明：checkUpdates / clashCore / liteModeSettings 之前被误标成"暂不支持"，
@@ -425,13 +425,22 @@ forward('[shim] entry evaluated', 'info')
 /**
  * 沉浸式标题栏：原生标题栏已由 EntryAbility 隐藏，但官方三键仍在右上角。
  * 页面 header 右侧留出 150px，避免轻量模式/使用手册/设置等图标被三键压住。
+ *
+ * 模式由原生推送：`window.__cgTitlebarMode('1')` = 沉浸式（要避让）；
+ * `'0'` = 显示系统标题栏（不避让）。默认沉浸式，原生页面就绪后会立即纠正。
  */
 function installTitlebarAvoidance(): void {
   if (!document.head) return
   const style = document.createElement('style')
+  // 只在沉浸式下追加避让；显示系统标题栏时保持上游默认样式（不要强行清零别人的 padding）
   style.textContent =
-    'header[data-tauri-drag-region="true"]{padding-right:150px !important}'
+    'body[data-ohos-immersive="1"] header[data-tauri-drag-region="true"]{padding-right:150px !important}'
   document.head.appendChild(style)
+  document.body.dataset.ohosImmersive = '1'
+}
+
+;(window as any).__cgTitlebarMode = (immersive: string): void => {
+  document.body.dataset.ohosImmersive = immersive === '0' ? '0' : '1'
 }
 
 if (document.readyState === 'loading') {

@@ -773,6 +773,11 @@ type IVergeConfig = Omit<
         background_opacity?: number
       })
     | null
+  // 鸿蒙移植新增的字段（后端 VergeConfig 会返回/接受）：
+  //   优先使用系统标题栏；外部控制器端口与密钥（真配置）
+  prefer_system_titlebar?: boolean
+  external_controller_port?: number
+  external_controller_secret?: string
 }
 
 type IWebDavFile = import('@/services/bindings').WebDavFile & {

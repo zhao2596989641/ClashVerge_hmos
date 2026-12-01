@@ -36,6 +36,16 @@ export class MihomoBridge {
   }
 
   /**
+   * 把当前控制器地址/密钥同步给 WebSocket 宿主。
+   * 「外部控制器」改端口或密钥后必须调用：WS 会话在每次重连时读取静态值，
+   * 同步后旧连接断开重连就会用新值（前端照常收到数据帧）。
+   */
+  static syncWsController(): void {
+    MihomoWsHost.setController(MihomoBridge.host, MihomoBridge.port);
+    MihomoWsHost.setSecret(MihomoBridge.secret);
+  }
+
+  /**
    * 取消固定后同步删掉 `verge/selected-nodes.json` 里这一组的记录。
    *
    * `AppBridge.replaySelections()` 会在每次内核重载后把记录的节点重新 PUT 回去；

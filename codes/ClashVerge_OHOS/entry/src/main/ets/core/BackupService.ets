@@ -40,7 +40,7 @@ export class BackupService {
     'core', 'runtime', 'logs', 'backups', 'tray-ip-cache.json', 'backup-state.json',
   ];
 
-  /** 把 verge/ 里需要备份的条目复制到暂存目录（暂存结构 = verge/xxx） */
+  /** 把 verge/（及 filesDir/icons）里需要备份的条目复制到暂存目录 */
   private static stage(stageRoot: string): string {
     FsUtil.removeTree(stageRoot);
     const stageVerge = `${stageRoot}/verge`;
@@ -65,6 +65,20 @@ export class BackupService {
         continue;
       }
       FsUtil.copyTree(AppCtx.path(`${DIR_VERGE}/${name}`), `${stageVerge}/${name}`);
+    }
+    // 用户自选的托盘图标在 filesDir/icons（上游 app_home/icons 约定），不在 verge/ 下：
+    // 一并打包，但排除 icons/cache（订阅图标缓存，可重新下载）。
+    const iconDir = `${AppCtx.filesDir}/icons`;
+    if (FsUtil.exists(iconDir)) {
+      const stageIcons = `${stageRoot}/icons`;
+      FsUtil.ensureDir(stageIcons);
+      const iconNames = FsUtil.listDir(iconDir);
+      for (let i = 0; i < iconNames.length; i++) {
+        if (iconNames[i] === 'cache') {
+          continue;
+        }
+        FsUtil.copyTree(`${iconDir}/${iconNames[i]}`, `${stageIcons}/${iconNames[i]}`);
+      }
     }
     return stageVerge;
   }
@@ -193,6 +207,11 @@ export class BackupService {
         return 'backup format not compatible (missing verge/profiles.json)';
       }
       FsUtil.copyTree(stageVerge, AppCtx.path(DIR_VERGE));
+      // 新备份里若带顶层 icons/（用户自选托盘图标），一并恢复
+      const stageIcons = `${stageRoot}/icons`;
+      if (FsUtil.exists(stageIcons)) {
+        FsUtil.copyTree(stageIcons, `${AppCtx.filesDir}/icons`);
+      }
       FsUtil.removeTree(stageRoot);
       Log.i('Backup', `restored ${filename}`);
       return '';

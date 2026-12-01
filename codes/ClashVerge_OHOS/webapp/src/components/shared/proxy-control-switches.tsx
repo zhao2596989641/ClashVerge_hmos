@@ -108,12 +108,14 @@ const SwitchRow = ({
         >
           {label}
         </Typography>
-        <TooltipIcon
-          title={infoTitle}
-          icon={SettingsRounded}
-          onClick={onInfoClick}
-          sx={{ ml: 1 }}
-        />
+        {onInfoClick && (
+          <TooltipIcon
+            title={infoTitle}
+            icon={SettingsRounded}
+            onClick={onInfoClick}
+            sx={{ ml: 1 }}
+          />
+        )}
         {extraIcons}
       </Box>
 
@@ -198,7 +200,9 @@ const ProxyControlSwitches = ({
           label={t('settings.sections.proxyControl.fields.tunMode')}
           active={(enable_tun_mode && isTunModeAvailable) || false}
           infoTitle={t('settings.sections.proxyControl.tooltips.tunMode')}
-          onInfoClick={() => tunRef.current?.open()}
+          // 鸿蒙的 TUN 参数由 VpnExtension / mergeTun 固定（mips + MTU 1400 + 系统托管路由），
+          // 弹窗里的 9 项全都改不动；主人 2026-12-01 决定：入口直接隐藏，不留“虚假设置页”。
+          onInfoClick={IS_OHOS ? undefined : () => tunRef.current?.open()}
           onToggle={handleTunToggle}
           onError={onError}
           highlight={(enable_tun_mode && isTunModeAvailable) || false}
@@ -231,7 +235,7 @@ const ProxyControlSwitches = ({
       )}
 
       {isSystemProxyMode && <SysproxyViewer ref={sysproxyRef} />}
-      {isTunMode && <TunViewer ref={tunRef} />}
+      {isTunMode && !IS_OHOS && <TunViewer ref={tunRef} />}
     </Box>
   )
 }

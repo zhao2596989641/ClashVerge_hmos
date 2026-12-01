@@ -10,6 +10,8 @@
 export class WebOrigin {
   /** 形如 http://127.0.0.1:45123/index.html；启动失败时为空串 */
   static url: string = '';
+  /** 本地静态服务实际监听的端口（首选 45123，被占时顺延）；供 CORS 白名单使用 */
+  static port: number = 0;
   /** 启动失败原因，供页面显示 */
   static error: string = '';
 }

@@ -5,6 +5,7 @@ import { BusinessError, commonEventManager } from '@kit.BasicServicesKit';
 
 import { AppCtx } from '../common/AppCtx';
 import { AppTheme } from '../common/AppTheme';
+import { WindowChrome } from '../common/WindowChrome';
 import { LOCAL_SERVER_PORT, RAWFILE_WEB } from '../common/Constants';
 import { Log } from '../common/Logger';
 import { FsUtil } from '../common/FsUtil';
@@ -173,7 +174,7 @@ export default class EntryAbility extends UIAbility {
         Log.e('Ability', `loadContent failed: ${JSON.stringify(err)}`);
         return;
       }
-      this.applyImmersiveTitleBar(windowStage);
+      this.applyTitleBarMode(windowStage);
       Log.i('Ability', 'content loaded');
     });
   }
@@ -183,6 +184,7 @@ export default class EntryAbility extends UIAbility {
       const srv = new LocalServer(this.context.resourceManager, `${RAWFILE_WEB}/`);
       const port = await srv.start(LOCAL_SERVER_PORT, 16);
       this.server = srv;
+      WebOrigin.port = port;
       WebOrigin.url = `http://127.0.0.1:${port}/index.html`;
       Log.i('Ability', `web origin ready: ${WebOrigin.url}`);
     } catch (e) {
@@ -202,19 +204,18 @@ export default class EntryAbility extends UIAbility {
    * 避免出现"关不掉也打不开"。
    */
   /**
-   * 沉浸式标题栏：隐藏原生标题栏，但保留官方三键（右上角）；前端 header 由 shim
-   * 注入 padding-right 避让。setWindowDecorVisible 必须在 loadContent 之后调用。
+   * 标题栏模式：由 `verge.json` 的 `prefer_system_titlebar` 决定（见 common/WindowChrome.ets）。
+   * 默认（false）= 沉浸式：隐藏原生标题栏但保留系统三键，前端 header 由 shim 注入避让；
+   * true = 显示系统标题栏、不再避让。
+   * 注意：setWindowDecorVisible 必须在 loadContent 之后调用。
    */
-  private applyImmersiveTitleBar(windowStage: window.WindowStage): void {
+  private applyTitleBarMode(windowStage: window.WindowStage): void {
     try {
       const main = windowStage.getMainWindowSync();
-      main.setWindowDecorVisible(false);
-      main.setWindowDecorHeight(67);
-      main.setWindowTitleButtonVisible(true, true, true);
-      main.setTitleAndDockHoverShown(false, true);
-      Log.i('Ability', 'immersive titlebar applied');
+      this.mainWindow = main;
+      WindowChrome.attach(main, AppCtx.filesDir);
     } catch (e) {
-      Log.w('Ability', `immersive titlebar failed: ${Log.err(e as Object)}`);
+      Log.w('Ability', `titlebar attach failed: ${Log.err(e as Object)}`);
     }
     this.applyWindowBackground();
     // 首帧之后再量窗口矩形（loadContent 回调时刻的 windowRect 还是布局前的值）
