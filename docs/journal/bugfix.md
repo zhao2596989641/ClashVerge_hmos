@@ -76,3 +76,29 @@
 - 验证：尚未开始编译。
 - 未做 / 阻塞：`BUG-003` 真机验证仍需主人装机；`BUG-004` 及 TUN/控制器/托盘置灰项等主人拍板。
 - 交接：修完每条更新 `KNOWN-ISSUES.md` 状态与本节后续条目。
+
+## 2026-12-01 18:15 · 本轮修复：切换订阅 / 内核重载 / 假成功 / 坏配置保护
+
+- 目标：修掉本轮核实过的 P0/P1，并出可装机 HAP。
+- 核实（先读代码再动手，均有证据）：
+  - `BUG-011`：`cmds.ts` 二次包装 + `bindings.ts` 包装 = `{profiles:{current}}`，后端只读 `args['current']`；
+  - `BUG-012`：`applyRuntime` → `applyConfig` 按路径去重，而运行时配置路径恒定；
+  - `BUG-013`：`ProfileStore.save()` / `VergeConfig.save()` 在损坏无 `.bak` 时仍会写盘；
+  - `BUG-108/109/110`：`update_profile` 吞错、`patch_base_config` / `unfixed_proxy` 用 `call` 不校验状态码。
+- 改动（提交 `b96fe65`）：
+  - `AppBridge.ets`：`patch_profiles_config` 兼容两种参数形状 + uid 校验 + 损坏写保护；
+    `applyRuntime` 改 `forceApplyConfig`；`update_profile` 失败抛错、当前订阅更新后重载、临时 option 生效；
+    `patch_verge_config` 在写保护期间报错；
+  - `ProfileStore.ets`：`download(item, override)`；`save()` 写保护；`resetCache()` 解除；新增 `isWriteBlocked()`；
+  - `VergeConfig.ets`：新增 `parseFailed` / `isWriteBlocked()`，损坏时拒绝写盘，`reload()` 解除；
+  - `MihomoBridge.ets`：`mustCall` 支持 body；`patch_base_config` / `unfixed_proxy` 改 `mustCall`；
+    取消固定后清 `selected-nodes.json` 对应组；
+  - `BackupService.ets`：保留 `verge/icons/*` 用户图标，排除 `verge/icons/cache`；
+  - `cmds.ts`：`patchProfilesConfig` 不再二次包装。
+- 验证：`sh scripts/build-web.sh` ✅（275 文件）；HAP 编译 ✅ `76,005,850 B`（2026-12-01 18:10）；
+  `modules.abc` 已含新错误文案；**真机 ❓**。
+- 真机判据：切订阅成功应看到 `[CoreHost] reload sent seq=` 与 `config loaded by child`；
+  手动更新失败应弹错误而非静默；取消固定后重载不应再被固定回去。
+- 未做 / 阻塞：`BUG-101/102/103/104/105/106/107` 与 P2 项未动；其中 TUN 5 字段、外部控制器、
+  托盘图标、自动检查更新涉及置灰/产品决定，**等主人拍板**。
+- 交接：下一轮先处理 `BUG-101`（YAML 校验）与 `BUG-106`（provider 面板），再收 P2。

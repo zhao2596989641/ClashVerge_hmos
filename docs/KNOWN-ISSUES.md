@@ -11,7 +11,24 @@
 
 ## P0 — 会丢数据 / 断网 / 阻断使用
 
-目前没有确认的 P0。若发现，立即升级到本区并通知主人。
+### BUG-011 切换订阅静默失败（路径：`patch_profiles_config` 参数形状）
+
+- 位置：前端 `webapp/src/services/cmds.ts`、`bindings.ts`；后端 `AppBridge.ets` 的 `patch_profiles_config`。
+- 证据：`bindings.ts` 生成的是 `invoke('patch_profiles_config', { profiles })`，`cmds.ts` 又手工包了
+  `{ current: profiles.current }`，最终 ArkTS 收到 `{ profiles: { current } }`；后端只读
+  `args['current']` → 恒返回 `{status:'skipped'}`。前端只看 `status === 'valid'`，所以点订阅没反应。
+- 修复：`b96fe65`。后端同时认 `args['current']` 和 `args['profiles']['current']`；`cmds.ts` 不再二次包装；
+  另外校验 uid 是否存在、索引损坏时返回 `invalid`。
+- 状态：✅ 代码 / ❓ 真机
+
+### BUG-012 内容变更不重载内核（`applyRuntime` 被路径去重挡住）
+
+- 位置：`AppBridge.applyRuntime()`、`CoreHost.applyConfig()`、`RuntimeConfig.write()`。
+- 证据：`RuntimeConfig.write()` 永远写同一个 `verge/clash-verge.yaml`；`applyRuntime` 调
+  `CoreHost.applyConfig(path)`，而后者在 `path === sentConfig` 时直接 return。切订阅、改 Merge/Rules/Proxies/Groups、
+  自动更新、改链式代理都只改内容不改路径 → `reload.json` 的 seq 不变，内核继续跑旧配置。
+- 修复：`b96fe65`。`applyRuntime` 已用 `lastChanged` 判过内容变化，改为 `CoreHost.forceApplyConfig(path)`。
+- 状态：✅ 代码 / ❓ 真机
 
 ## 审计遗留：逐项状态对照
 
@@ -27,7 +44,7 @@
 | B2 | 日志四项设置无效 | `common/Logger.ets:57 configure()`；`AppBridge.ets:168` 调用 | ✅ 代码 / ❓ 真机 |
 | B5 | 订阅更新事件不发 | `profiles/ProfileScheduler.ets:104-114` 发 `verge://timer-updated` 等 | ✅ 代码 / ❓ 真机 |
 | B7 | 「编辑文件」点了没反应 | `AppBridge.ets:1841` `view_profile` 调 `openLocalPath()` | ✅ 代码 / ❓ 真机 |
-| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:39-42` 已排除 core/runtime/logs/backups，但**未排除 `verge/icons`** | 🔧 部分修（P2） |
+| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:39-42` 已排除 core/runtime/logs/backups；`b96fe65` 起保留 `verge/icons/*` 用户图标、排除 `verge/icons/cache` | ✅ 代码 / ❓ 真机 |
 | C2 | 内核日志 page 看不到 | `AppBridge.ets:1417` `get_runtime_logs` 增加 `core.log` | ✅ 代码 / ❓ 真机 |
 | C3 | Windows 备份恢复假成功 | `core/BackupService.ets:178` 校验 `profiles.json`/`verge.json` | ✅ 代码 / ❓ 真机 |
 | C4 | `vpn-status.json` 双进程竞争 | 仍是读改写；影响低，未观察到真机问题 | 📋 未修（P3） |
@@ -118,7 +135,9 @@
 - 影响：手动更新订阅失败仍弹「更新成功」，用户以为订阅已更新，实际还是旧配置。
 - 建议：失败时 throw（带上 HTTP 状态/原因），让前端 `mutate` 走错误提示；
   成功时返回真实的新内容/时间。
-- 状态：📋 未修 ｜ Owner：bugfix
+- 修复：`b96fe65`。失败改为 `throw new Error(error)`；当前订阅更新成功后 `applyRuntime()` 强制重载；
+  更新时传入的临时 `option`（with_proxy/self_proxy）会合并进本次下载，不再被丢弃。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-109 `patch_base_config` 保存失败静默成功
 
@@ -126,7 +145,8 @@
 - 证据：用 `MihomoBridge.call` 而不是 `mustCall`，非 2xx 不抛错、直接返回 null。
 - 影响：在设置里改 Clash 基础配置，内核拒绝/端口冲突时界面仍显示保存成功。
 - 建议：改用 `mustCall`；失败时把内核返回的错误抛给前端。
-- 状态：📋 未修 ｜ Owner：bugfix
+- 修复：`b96fe65`。`mustCall` 支持 body，`patch_base_config` 改用它；非 2xx/网络错误会抛给前端。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ## P2 — 功能缺失 / 契约不一致 / 体验
 
@@ -162,7 +182,19 @@
 - 证据：用 `call` 而不是 `mustCall`，DELETE 失败也返回 null。
 - 影响：用户点「取消固定」失败时无提示，图钉状态可能与实际不一致。
 - 建议：改用 `mustCall`；与 BUG-202 的 `fixed` 回填一起修。
-- 状态：📋 未修 ｜ Owner：bugfix
+- 修复：`b96fe65`。改用 `mustCall`；成功后同步删除 `verge/selected-nodes.json` 里该组的记录，
+  避免下次重载时 `replaySelections()` 把用户刚取消的固定又 PUT 回去。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
+
+### BUG-113 坏 `profiles.json` / `verge.json` 可能被空库/默认值覆盖
+
+- 位置：`profiles/ProfileStore.ets` 的 `parseFailed` / `save()`；`config/VergeConfig.ets` 的 `load()` / `save()`。
+- 证据：两个类在“主文件损坏且无可用 `.bak`”时都会保留默认值继续跑；`ProfileStore.save()` 不检查
+  `parseFailed`，`VergeConfig.patch()` 下一次保存就会把默认值整份写回。用户后续任意一次操作都可能永久覆盖坏文件。
+- 修复：`b96fe65`。两边都增加写保护：损坏时 `save()` 拒绝写盘并记 error；`ProfileStore.resetCache()`
+  与 `VergeConfig.reload()`（备份恢复路径）会解除；`patch_profiles_config` / `patch_verge_config`
+  在写保护期间向前端返回错误，不再假装保存成功。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ## P3 — 低影响 / 清理
 

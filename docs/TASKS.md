@@ -18,13 +18,13 @@
 | BUG-004 | P1 | 📋 待办 | bugfix | 把「确认不可用且平台无能力」的入口置灰/隐藏 | 每个入口有 `data-setting-target` 或等价标记；不再出现「点了没反应」 | BUG-001、BUG-002 | — |
 | BUG-005 | P1 | 🔧 进行中 | bugfix | 修「实现得了但没实现/假成功」的问题 | 每项有代码改动 + 编译通过 + 真机判据或 ❓ | BUG-001、BUG-002 | — |
 | BUG-006 | P1 | 📋 待办 | bugfix | 出一版汇总 HAP 交主人验证 | HAP 路径/大小/时间写进日志；真机问题回收成任务 | BUG-003/004/005 | — |
-| BUG-007 | P1 | 🔧 进行中 | bugfix | 修 `update_profile` 下载失败仍弹「更新成功」 | 失败 throw 并弹错误；当前订阅更新后强制重载；option 覆盖生效 | BUG-001 | `KNOWN-ISSUES` BUG-108 |
-| BUG-008 | P1 | 🔧 进行中 | bugfix | 修 `patch_base_config` 静默成功 | 改用 `mustCall`；内核拒绝时前端收到错误 | BUG-001 | `KNOWN-ISSUES` BUG-109 |
-| BUG-009 | P2 | 🔧 进行中 | bugfix | 备份排除图标缓存（C1 部分修） | 保留 `verge/icons/*` 用户图标，排除 `verge/icons/cache` | BUG-001 | `KNOWN-ISSUES` C1 |
-| BUG-011 | P0 | 🔧 进行中 | bugfix | 切换订阅静默失败：`patch_profiles_config` 参数形状不匹配（前端发 `{profiles:{current}}`，后端读 `args['current']`） | 两种形状都认；切换后返回 `valid` 且内核载入新配置 | BUG-001 | 本轮新发现 |
-| BUG-012 | P0 | 🔧 进行中 | bugfix | 内容变更不重载内核：`applyRuntime` 走 `applyConfig`，配置路径不变被去重 | 切订阅/改增强/自动更新后 `reload.json` 的 `seq` 变化，内核载入新内容 | BUG-001 | 本轮新发现 |
-| BUG-013 | P1 | 🔧 进行中 | bugfix | 坏 `profiles.json` / `verge.json` 可能被空库或默认值覆盖 | 损坏且无 `.bak` 时拒绝写盘并向前端报错；恢复备份后解除 | BUG-001 | 审计补充 |
-| BUG-014 | P1 | 🔧 进行中 | bugfix | `unfixed_proxy` 静默失败，且回放逻辑会把旧选择重新固定 | `mustCall` + 成功后清 `selected-nodes.json` 对应组 | BUG-001 | `KNOWN-ISSUES` BUG-110 |
+| BUG-007 | P1 | ✅ 已完成 | bugfix | 修 `update_profile` 下载失败仍弹「更新成功」 | 失败 throw 并弹错误；当前订阅更新后强制重载；option 覆盖生效 | BUG-001 | `KNOWN-ISSUES` BUG-108 · `b96fe65` |
+| BUG-008 | P1 | ✅ 已完成 | bugfix | 修 `patch_base_config` 静默成功 | 改用 `mustCall`；内核拒绝时前端收到错误 | BUG-001 | `KNOWN-ISSUES` BUG-109 · `b96fe65` |
+| BUG-009 | P2 | ✅ 已完成 | bugfix | 备份排除图标缓存（C1 部分修） | 保留 `verge/icons/*` 用户图标，排除 `verge/icons/cache` | BUG-001 | `KNOWN-ISSUES` C1 · `b96fe65` |
+| BUG-011 | P0 | ✅ 已完成 | bugfix | 切换订阅静默失败：`patch_profiles_config` 参数形状不匹配（前端发 `{profiles:{current}}`，后端读 `args['current']`） | 两种形状都认；切换后返回 `valid` 且内核载入新配置 | BUG-001 | `KNOWN-ISSUES` BUG-011 · `b96fe65` |
+| BUG-012 | P0 | ✅ 已完成 | bugfix | 内容变更不重载内核：`applyRuntime` 走 `applyConfig`，配置路径不变被去重 | 切订阅/改增强/自动更新后 `reload.json` 的 `seq` 变化，内核载入新内容 | BUG-001 | `KNOWN-ISSUES` BUG-012 · `b96fe65` |
+| BUG-013 | P1 | ✅ 已完成 | bugfix | 坏 `profiles.json` / `verge.json` 可能被空库或默认值覆盖 | 损坏且无 `.bak` 时拒绝写盘并向前端报错；恢复备份后解除 | BUG-001 | `KNOWN-ISSUES` BUG-113 · `b96fe65` |
+| BUG-014 | P1 | ✅ 已完成 | bugfix | `unfixed_proxy` 静默失败，且回放逻辑会把旧选择重新固定 | `mustCall` + 成功后清 `selected-nodes.json` 对应组 | BUG-001 | `KNOWN-ISSUES` BUG-110 · `b96fe65` |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |
 
