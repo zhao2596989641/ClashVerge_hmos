@@ -1,0 +1,231 @@
+# 环境、构建与推送
+
+> 本机是 HarmonyOS PC（2in1），但 dsh 的 shell 跑在应用沙箱里，和普通 Linux 不一样。
+> 本文只写「照抄能跑」的命令和踩过的坑。环境变了就更新本文，并在 `journal/` 记一笔。
+
+## 1. 环境总览
+
+| 组件 | 位置 / 版本 | 备注 |
+|---|---|---|
+| 仓库根 | 当前工作目录（`pwd` 可见） | 鸿蒙工程在 `codes/ClashVerge_OHOS/` |
+| HarmonyOS SDK / hvigor | `/data/service/hnp/hmos-clt.org/hmos-clt_1.0.0` | API 26；`build-hap.sh` 默认用这个路径，可用 `CLT=` 覆盖 |
+| Node.js | v26.12（`$HOME/.harmonybrew/bin/node`） | 前端构建用 |
+| Python | 内嵌 CPython 3.12；`python3` 是桥接垫片 | 偶发「端点不可达」，重试一次；仍失败用 `$HOME/.harmonybrew/bin/python3` |
+| Go（OHOS fork） | `$HOME/go-ohos-build` + `$HOME/go-ohos-tools` | 只编内核时用；stock Go 不行 |
+| git | `$HOME/.harmonybrew/bin/git`（2.55.0） | 必须先把 harmonybrew 加进 PATH，否则会命中坏 shim |
+| 代理 | `127.0.0.1:7890`（HTTP） | GitHub 直连不通时用；GitCode 可直连 |
+
+**每个新 shell 先做**：
+
+```bash
+# 从仓库路径反推真实主目录（前四段，含开头的空段），避免把用户名写死
+export HOME="$(git rev-parse --show-toplevel | cut -d/ -f1-4)"
+export PATH="$HOME/.harmonybrew/bin:$PATH"
+```
+
+> 为什么：dsh 默认 `HOME` 是应用沙箱，会让 Go 工具链、git 配置、`~/.ssh` 全部指错；
+> 而 PATH 里默认的 `git` 是坏 shim，会报「该设备系统策略禁止运行第三方原生二进制」。
+
+## 2. 三条构建命令
+
+```bash
+cd codes/ClashVerge_OHOS
+```
+
+### 2.1 前端（改了 `webapp/src/**` 才需要）
+
+```bash
+npm --prefix webapp ci        # 首次或依赖变化后
+sh scripts/build-web.sh       # 必须在【前台】跑，脚本内部用绝对 outDir
+```
+
+产物同步到 `entry/src/main/resources/rawfile/web/`（约 275 个文件，8.7 MB）。
+
+### 2.2 内核（改了 `core/mihomo-*/bridge/**` 才需要）
+
+```bash
+sh scripts/build-core.sh
+```
+
+产物 `entry/libs/arm64-v8a/libclash_core.so`（约 43 MiB）。
+脚本会做 TLS 重定位断言、未定义符号检查，并注入 mihomo 版本号；不要绕过脚本手工编。
+
+### 2.3 HAP（任何 ArkTS / 资源 / 前端 / 内核改动都要）
+
+```bash
+sh scripts/build-hap.sh
+```
+
+产物：
+
+```
+entry/build/default/outputs/default/entry-default-signed.hap
+```
+
+增量约 20 秒。只改 ArkTS 时只跑这一步。
+
+### 2.4 改了什么 → 重跑什么
+
+| 改动 | 需要重跑 |
+|---|---|
+| ArkTS（`entry/src/main/ets/**`） | HAP |
+| 前端（`webapp/src/**`） | 前端 + HAP |
+| 内核 / `bridge/` | 内核 + HAP |
+| 资源 / 图标 / `module.json5` | HAP |
+
+## 3. 产物与自检
+
+```bash
+ls -l entry/build/default/outputs/default/*.hap
+ls -l entry/libs/arm64-v8a/libclash_core.so
+strings entry/libs/arm64-v8a/libclash_core.so | grep -c 'bridge/enhance'   # 确认 Go 改动进了 so
+```
+
+当前基线（2026-11-26 19:44）：
+
+- HAP `75,997,861 B`
+- `libclash_core.so` `44,947,520 B`
+- 前端产物 275 个文件
+
+> hvigor 会缓存 native 库：换了 `.so` 后如果 HAP 里还是旧库，删
+> `entry/build/default/intermediates/stripped_native_libs` 和旧 HAP 再打包。
+
+## 4. 日志与判据
+
+真机日志在应用沙箱：
+
+```
+<filesDir>/verge/logs/app.log        # ArkTS / 前端 console
+<filesDir>/verge/core/logs/core.log  # 内核子进程 stdout/stderr
+<filesDir>/verge/runtime/status.json # 内核心跳（500 ms）
+```
+
+常见判据：
+
+| 日志 | 含义 |
+|---|---|
+| `[CoreHost] starting core child process` | UI 发起子进程 |
+| `[CoreHost] core child started pid=` | 系统拉起成功 |
+| `[CoreHost] core child ready after` | Go runtime 初始化完成 |
+| `[CoreHost] config loaded by child` | 订阅进内核，9090 应开始监听 |
+| `[VpnAbility] publish fd=N rc=0` | 扩展建隧道并递 fd |
+| `[CoreHost] tun is up (child)` | TUN 全链路通 |
+| `core.log: [TUN] ... mtu: 1400` | TUN 参数正确 |
+| `Can't find GeoSite.dat` | geo 释放失败，检查 `rawfile/geo` |
+
+本沙箱**不能** hdc 装机 / 截图 / 拉日志（UDS 禁止 bind）；这些只能主人在自己终端做。
+
+## 5. Git 与推送
+
+### 5.1 远端
+
+```bash
+git remote -v
+# origin  -> GitHub
+# gitcode -> GitCode
+```
+
+两个远端都要推。分支只有 `main`。
+
+### 5.2 GitCode（可直连）
+
+```bash
+git push gitcode main
+```
+
+### 5.3 GitHub（SSH-over-443 + HTTP CONNECT 桥）
+
+GitHub 的 22 端口直连会断；`127.0.0.1:7890` 代理里 `github.com:22` 的 CONNECT 能建立但 SSH 会被断开。
+可用路径是 **`ssh.github.com:443`** + 一个把 HTTP CONNECT 转成裸 TCP 的小桥。
+
+把下面脚本存成 `/tmp/http-connect.mjs`（内容不含任何密钥）：
+
+```js
+// Minimal HTTP CONNECT bridge for ssh ProxyCommand (no nc -X / socat on device).
+// usage: node http-connect.mjs <host> <port>   [env DSH_PROXY=127.0.0.1:7890]
+import net from 'node:net';
+
+const [host, port] = process.argv.slice(2);
+const proxyEnv = process.env.DSH_PROXY || '127.0.0.1:7890';
+const [pHost, pPort] = proxyEnv.split(':');
+
+const sock = net.connect(Number(pPort), pHost, () => {
+  sock.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n\r\n`);
+});
+
+let connected = false;
+let buf = Buffer.alloc(0);
+
+sock.on('data', (chunk) => {
+  if (connected) {
+    process.stdout.write(chunk);
+    return;
+  }
+  buf = Buffer.concat([buf, chunk]);
+  const idx = buf.indexOf('\r\n\r\n');
+  if (idx < 0) return;
+  const head = buf.subarray(0, idx).toString('latin1');
+  const rest = buf.subarray(idx + 4);
+  if (!/^HTTP\/1\.[01] 200/.test(head)) {
+    console.error(`proxy CONNECT failed: ${head.split('\r\n')[0]}`);
+    process.exit(1);
+  }
+  connected = true;
+  const stdin = process.stdin;
+  stdin.resume();
+  stdin.pipe(sock);
+  sock.on('end', () => process.exit(0));
+  if (rest.length > 0) process.stdout.write(rest);
+});
+
+sock.on('error', (e) => {
+  console.error(`proxy error: ${e.message}`);
+  process.exit(1);
+});
+```
+
+推送：
+
+```bash
+export DSH_PROXY=127.0.0.1:7890
+export GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
+  -o ProxyCommand="node /tmp/http-connect.mjs %h %p" -p 443'
+
+# 从 origin 的 URL 取出 owner/repo，避免把用户名写死在文档里
+REPO_PATH=$(git remote get-url origin | sed -E 's#^git@github.com:##; s#\.git$##')
+git push "ssh://git@ssh.github.com:443/${REPO_PATH}" main
+```
+
+### 5.4 推送后必须活查
+
+```bash
+git ls-remote origin refs/heads/main
+git ls-remote gitcode refs/heads/main
+```
+
+两个结果都必须等于本地 `git rev-parse HEAD`。**不能只看本地 `git log` / 本地 remote-tracking 分支。**
+
+## 6. 本机环境坑（都是踩过的）
+
+| # | 坑 | 正确做法 |
+|---|---|---|
+| 1 | 默认 `git` 是坏 shim，`execve` 被拒 | `export PATH="$HOME/.harmonybrew/bin:$PATH"` |
+| 2 | dsh 默认 `HOME` 是沙箱，Go / git / ssh 指错 | 按 §1 从仓库路径反推 `HOME` |
+| 3 | `grep` 的 `\|` / `A|B` 或运算会静默漏报 | 用单关键词多次搜，或用 `rg` |
+| 4 | `rm` 在部分脚本里被安全 shim 顶掉，退出码仍 0 | 清目录用 Python 逐文件 `os.remove` |
+| 5 | `vite build` 在后台 + 默认 outDir 会产物消失 | 必须前台 + 绝对 `--outDir`（脚本已处理） |
+| 6 | hmdfs 不支持 `chmod` / 硬链接 / `flock`；`fallocate` 恒 `EACCES` | 不要依赖这些行为 |
+| 7 | `/dev/tcp` + `head -c` 探端口会挂死并留孤儿 | 用 Python `socket.connect` + `settimeout(2)` |
+| 8 | 脚本别用 `./xxx.sh`，shebang 可能受 shim 影响 | 用 `sh scripts/xxx.sh` |
+| 9 | hdc 在本沙箱不可用（UDS 禁止 bind） | 装机/截图/拉日志交给主人 |
+| 10 | 签名配置 `build-profile.json5` 不入库 | 从 `build-profile.example.json5` 复制，在 DevEco 配 |
+
+## 7. 平台切换 / 重建环境后的检查清单
+
+1. `git status` 是否干净、`git log -1` 是否与远端一致；
+2. `node -v`、`git --version`、`python3 -c "print(1)"` 是否正常；
+3. `sh scripts/build-hap.sh` 能否增量成功；
+4. 代理 `127.0.0.1:7890` 是否可连（Python socket 探测，不要用 `/dev/tcp`）；
+5. 两个远端 `ls-remote` 是否可达；
+6. 失败项记进 [TASKS.md](TASKS.md) 的 `ENV-` 任务，不要硬试。

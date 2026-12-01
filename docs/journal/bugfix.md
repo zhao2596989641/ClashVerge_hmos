@@ -1,0 +1,64 @@
+# Bug 修复对话日志
+
+> 本文件由 Bug 修复对话维护。接手前先读 [../STATUS.md](../STATUS.md) → [../WORKFLOW.md](../WORKFLOW.md)
+> → [../TASKS.md](../TASKS.md) → [../KNOWN-ISSUES.md](../KNOWN-ISSUES.md)。
+
+## 2026-12-01 17:35 · 待接手（交接条目）
+
+- 目标：在当前基线（`5fabf0c`）上全面找 bug、验证、修复；**不要 rebase 上游**。
+- 优先顺序：
+  1. 逐项核实 `KNOWN-ISSUES.md` 的 23 项审计遗留（A1–A7 / B1–B8 / C1–C8），把「待核实」变成「已修 / 未修 / 不适用」；
+  2. 核实「前端有调用、ArkTS 侧是 noop」的用户可见死按钮（尤其是服务模式、更新器、托盘图标设置、
+     TUN 弹窗 5 字段、外部控制器、provider 面板）；
+  3. 对 2026-11-26 最后 3 个提交做真机验证（`5fabf0c`），缺证据的标 ❓；
+  4. 修「实现得了但没实现 / 假成功」的问题；平台无能力的入口置灰或隐藏；
+  5. 出一版汇总 HAP 交主人验证。
+- 验证：每项必须给「编译 ✅ / 单测 ✅ / 真机 ❓」三态；真机判据见 [../ENV.md](../ENV.md) §4。
+- 未做 / 阻塞：真机装机只能主人做；`hdc` 在本沙箱不可用。
+- 交接：修完在 `TASKS.md` 更新状态，并在这里追加本轮日志；遇到顽疾找上游跟进对话协助。
+
+---
+
+以下为 2026-11-26 的历史记录（补记，来自当时的 commit message，未真机验证）。
+
+## 2026-11-26 19:45 · 按主人决定实现上游功能（补记）
+
+- 目标：按「新功能先看上游有没有；要屏蔽/置灰必须先汇报」的规矩，补一批上游已有功能。
+- 结论/改动（提交 `5fabf0c`）：
+  - 扩展脚本：撤回隐藏，改为「入口保留、点击提示暂不支持」；
+  - Geo 更新：新增 `core/GeoUpdater`，经 mixed-port 下载 geosite/country.mmdb，校验大小后替换并重载；
+  - 日志设置：`Logger` 支持等级 / 单文件大小 / 保留数 / 自动清理，改设置即时生效；
+  - 自动备份：新增 `core/BackupScheduler`（60 s tick，定时 + 变更后 15 min 防抖）；
+  - 备份瘦身：排除 `core/`（12 MB geo）、`runtime/`、`logs/`、`backups/`；
+  - 恢复校验：解到暂存 → 校验 `verge/profiles.json` → 覆盖，不兼容明确报错；
+  - 端口探测：新增 `core/PortProbe`，`probe_listener` 真实 bind，`save_proxy_ports` 冲突返回 conflict；
+  - 订阅事件：`verge://timer-updated` / `profile-update-started` / `profile-update-completed`；
+  - `view_profile` 补 `openLocalPath`；provider 更新/健康检查非 2xx 抛错；`get_runtime_logs` 增加 `core.log`。
+- 验证：ArkTS 编译通过；HAP `75,997,861 B`（2026-11-26 19:44）；**真机未验证 ❓**。
+- 未做：TUN 弹窗 5 字段、外部控制器、托盘自定义图标、`save_profile_file` 校验回滚、provider 面板、
+  `getBaseConfig` 命名、代理视图 `fixed`。
+
+## 2026-11-26 18:48 · 全面审计后修数据安全 / 契约 / 状态回放（补记）
+
+- 结论/改动（提交 `bc6fddb`）：
+  - `FsUtil.writeTextSafely`：写前备份 `.bak`，解析失败回退，读坏后不再自动写盘；
+  - `test_delay` 返回 number；`patch_profile` 支持 url/type；`import_profile` 下载失败抛错；
+  - 注册 `plugin:clipboard-manager|*`；注册 `plugin:updater|check` / `download_and_install`；
+  - `bootCore` / `restart_core` / 开 TUN 后 `replaySelections`；
+  - `RuntimeConfig` 只在用户没设过时给默认值；`patch_profiles_config` 重算 DNS 覆写开关；
+  - 恢复备份失败不再吞成成功，成功后 `reloadEverything()`；`get_clash_mode` 内核未起时回落磁盘；
+  - `get_app_uptime` 不再被页面重建清零；订阅 option 的 user_agent / timeout / with_proxy 生效；
+  - `get_version` 兜底真实版本；`install_update` 返回字符串；`patch_base_config` 兼容 `data` 参数。
+- 验证：ArkTS 编译通过；HAP `75,942,173 B`（18:47）；**真机未验证 ❓**。
+
+## 2026-11-26 18:12 · 恢复每个订阅的增强项（补记）
+
+- 结论/改动（提交 `64b98e7`）：
+  - `ProfileStore`：`option` 落盘；为 local/remote 订阅自动建 merge/rules/proxies/groups 伴生项（老数据迁移）；
+    删订阅联动删伴生项；新增 `enhanceJson()` 汇总成 `verge/enhance.json`；
+  - `AppBridge`：`get_profiles` 返回真实 `option`；create/import/patch 改为合并写；
+  - Go 新增 `bridge/enhance`（seq 的 prepend/append/delete + merge 深合并，对齐上游 `enhance/seq.rs`、`merge.rs`）；
+    在 `prepareBase` 中按上游顺序套用；
+  - 前端：OHOS 不显示「扩展脚本」菜单项与全局 Script 卡片。
+- 验证：`go test ./bridge/enhance` 7 用例通过；core/web/HAP 三处编译通过；HAP 内含 `enhance.json`；
+  **真机未验证 ❓**。

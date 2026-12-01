@@ -39,17 +39,19 @@
 | 11 | `src/components/setting/mods/lite-mode-viewer.tsx` | 即改即存、只留「关闭」、鸿蒙文案 |
 | 12 | `src/components/setting/mods/clash-port-viewer.tsx` | 端口弹窗适配 |
 | 13 | `src/components/setting/setting-system.tsx` | `IS_OHOS` 分支：系统代理等置灰；开机自启改为「转到设置」 |
-| 14 | `src/components/home/clash-info-card.tsx` | 显示「系统代理地址」 |
-| 15 | `src/components/home/system-info-card.tsx` | 「检查更新」行、跳转 Release |
-| 16 | `src/components/home/proxy-tun-card.tsx` | `IS_OHOS` 分支 |
-| 17 | `src/components/home/ip-info-card.tsx` | IP 查询适配 |
-| 18 | `src/types/global.d.ts` | 声明 `IS_OHOS` |
-| 19 | `src/pages/_routers.tsx` | `createBrowserRouter` → `createHashRouter` |
-| 20 | `src/main.tsx` | 首行 import `./ohos/shim` |
-| 21 | `src/index.html` | 初始遮罩 + 深浅两套 `--bg-color`（防白闪） |
-| 22 | `src/locales/{en,zh}/home.json` | 「检查更新」文案 |
-| 23 | `src/components/profile/profile-item.tsx` | `IS_OHOS`：订阅菜单不显示「扩展脚本」（无 JS 引擎） |
-| 24 | `src/pages/profiles.tsx` | `IS_OHOS`：不显示全局 Script 卡片；Merge 卡片占整行 |
+| 14 | `src/components/home/system-info-card.tsx` | 「检查更新」行、跳转 Release |
+| 15 | `src/components/home/proxy-tun-card.tsx` | `IS_OHOS` 分支 |
+| 16 | `src/components/home/ip-info-card.tsx` | IP 查询适配 |
+| 17 | `src/types/global.d.ts` | 声明 `IS_OHOS` |
+| 18 | `src/pages/_routers.tsx` | `createBrowserRouter` → `createHashRouter` |
+| 19 | `src/main.tsx` | 首行 import `./ohos/shim` |
+| 20 | `src/index.html` | 初始遮罩 + 深浅两套 `--bg-color`（防白闪） |
+| 21 | `src/locales/{en,zh}/home.json` | 「检查更新」文案 |
+| 22 | `src/components/profile/profile-item.tsx` | `IS_OHOS`：「扩展脚本」入口保留，点击提示暂不支持（无 JS 引擎） |
+| 23 | `src/components/profile/profile-more.tsx` | `IS_OHOS`：全局 Script 卡片入口保留，点击提示暂不支持 |
+
+> 注：上表 23 行，第 21 行含 `en` / `zh` 两份 `home.json`，合计 **24 个文件**。
+> `clash-info-card.tsx`、`pages/profiles.tsx` 已与上游 `b3da333b` 一致，不再列入。
 
 ### 2.3 前端根配置
 

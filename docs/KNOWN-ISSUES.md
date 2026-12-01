@@ -1,0 +1,223 @@
+# 已知问题清单
+
+> 这是 Bug 修复对话的**主工作清单**。按优先级从上到下处理；修完一条改一条状态，并在
+> `journal/bugfix.md` 留证据。
+>
+> 状态：`✅ 已修`（代码已改）｜`🔧 部分修`｜`📋 未修`｜`❓ 待核实`｜`🚫 不适用`
+> 优先级：`P0` 会丢数据/断网/阻断使用 ｜`P1` 用户可见假成功/死按钮 ｜`P2` 功能缺失/体验 ｜`P3` 低影响/清理
+>
+> **重要**：`✅ 已修` 只代表当前代码里有实现；2026-11-26 之后的改动**都还没真机验证**，
+> 真机结论必须另标 `❓`。
+
+## P0 — 会丢数据 / 断网 / 阻断使用
+
+目前没有确认的 P0。若发现，立即升级到本区并通知主人。
+
+## 审计遗留：已修（代码） / 无影响
+
+2026-11-26 的内部审计 23 项里，下面这些在 `bc6fddb` / `5fabf0c` 中已改，
+**代码里有实现，但都还没真机验证**：
+
+| 原编号 | 问题 | 修复证据 | 状态 |
+|---|---|---|---|
+| A1 | 端口占用检测恒 available | `core/PortProbe.ets`；`AppBridge.ets:332` `probe_listener`、`:385` `save_proxy_ports` 冲突返回 | ✅ 代码 / ❓ 真机 |
+| A5 | 「更新 Geo」是 noop | `core/GeoUpdater.ets`；`MihomoBridge.ets:475 plugin:mihomo|update_geo` | ✅ 代码 / ❓ 真机 |
+| A7 | provider 更新失败也弹成功 | `MihomoBridge.ets:417` 起改用 `mustCall`，非 2xx 抛错 | ✅ 代码 / ❓ 真机 |
+| B1 | 自动备份无调度 | `core/BackupScheduler.ets`（60 s tick，定时 + 变更防抖） | ✅ 代码 / ❓ 真机 |
+| B2 | 日志四项设置无效 | `common/Logger.ets:57 configure()`；`AppBridge.ets:168` 调用 | ✅ 代码 / ❓ 真机 |
+| B5 | 订阅更新事件不发 | `profiles/ProfileScheduler.ets:104-114` 发 `verge://timer-updated` 等 | ✅ 代码 / ❓ 真机 |
+| B7 | 「编辑文件」点了没反应 | `AppBridge.ets:1841` `view_profile` 调 `openLocalPath()` | ✅ 代码 / ❓ 真机 |
+| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:40` 排除列表 | ✅ 代码 / ❓ 真机 |
+| C2 | 内核日志 page 看不到 | `AppBridge.ets:1417` `get_runtime_logs` 增加 `core.log` | ✅ 代码 / ❓ 真机 |
+| C3 | Windows 备份恢复假成功 | `core/BackupService.ets:178` 校验 `profiles.json`/`verge.json` | ✅ 代码 / ❓ 真机 |
+| C4 | `vpn-status.json` 双进程竞争 | 仍是读改写；影响低，未观察到真机问题 | 📋 未修（P3） |
+| C8 | `profiles.chain` 恒 `[]` | 前端类型里没有该字段，实际链路在 `proxy-chain.json` | 🚫 无影响（死字段，P3 清理） |
+
+## P1 — 用户可见的假成功 / 死按钮
+
+### BUG-101 `save_profile_file` 恒返回 `valid`，非法 YAML 也照收
+
+- 位置：`entry/src/main/ets/bridge/AppBridge.ets:1853` 起
+- 证据：`outcome['status'] = 'valid'` 无条件返回；没有 YAML 解析/回滚。
+- 影响：用户在 Monaco 里改坏订阅文件，界面提示保存成功，下一次重载内核才报错；
+  上游会校验并回滚，我们不会。
+- 建议：用 Go 桥加一个 YAML 校验（mihomo 已有 yaml 解析），失败返回 `invalid` 并保留原文件；
+  做不到就至少做括号/缩进级别的快速检查，并把错误回给前端。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-102 TUN 弹窗 5 个字段可编辑，但后端写死
+
+- 位置：`webapp/src/components/setting/mods/tun-viewer.tsx`（stack / mtu / auto-route /
+  auto-detect-interface / dns-hijack 均可编辑）；后端 `RuntimeConfig.overrides()` 与
+  `core/mihomo-1.19.34/bridge/main.go:342 mergeTun()` 强制 mips / 1400 / auto-route=false。
+- 证据：UI 默认 MTU 1500，后端固定 1400；用户改完保存成功，实际不生效。
+- 影响：用户以为改了 MTU/栈，实际没有；排障时会被误导。
+- 建议：按主人「平台给不了就置灰」的规矩，把这 5 项在 OHOS 上置灰并标注
+  「鸿蒙固定 mips / MTU 1400」；不要留可编辑的假开关。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-103 外部控制器整块可编辑，但被强制写死
+
+- 位置：`webapp/src/components/setting/mods/controller-viewer.tsx`（启用开关 / 地址 / 密钥 / CORS）；
+  `entry/src/main/ets/profiles/RuntimeConfig.ets:149-151` 强制
+  `external-controller=127.0.0.1:9090` + 固定 secret + CORS。
+- 影响：用户改地址/密钥保存成功，实际无效；改密钥还可能让前端 REST/WS 短暂 401。
+- 建议：整块置灰并说明「鸿蒙只允许本机控制器，端口/密钥由应用管理」；或把真实值只读展示。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-104 托盘图标 5 项设置是死开关
+
+- 位置：`webapp/src/components/setting/mods/layout-viewer.tsx` 写入 `tray_icon` /
+  `enable_tray_icon` / `common_tray_icon` / `sysproxy_tray_icon` / `tun_tray_icon`；
+  `entry/src/main/ets/core/TrayIcon.ets:50` 永远加载包内 `icons/tray_white.png` / `tray_black.png`，
+  只读 `tray_event`，不读这些键。
+- 影响：用户切换图标/单色/彩色，托盘毫无变化；选自定义图片也没有预览。
+- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么整块隐藏；
+  按主人规矩，先汇报再决定，不要留假开关。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-105 自定义托盘图标文件名约定不一致，预览必 404
+
+- 位置：前端 `layout-viewer.tsx:43-46` 拼 `${name}-${updateTime}.png`（连字符）；
+  后端 `IconService.copyIcon()` 写 `${name}_${currentT}.${ext}`（下划线）。
+- 影响：即使 BUG-104 实现了托盘图标，选完图预览仍是裂图/空。
+- 建议：统一一种命名（建议后端跟随前端 `name-updateTime.png`，或前端改用后端返回值）。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 依赖：BUG-104
+
+### BUG-106 代理提供者面板永久不渲染
+
+- 位置：`entry/src/main/ets/bridge/AppBridge.ets:2184` 起：`providerState='ready'`、
+  `providers=[]` 写死；前端在空数组时整块 `return null`。
+- 影响：上游的「代理提供者」功能在鸿蒙上完全不可见；用户无法更新/健康检查 provider。
+- 建议：映射 mihomo `/providers/proxies` + `/providers/rules` 到 `providers`；
+  如果本轮不做，至少在文档里标「未实现」，不要让它看起来像加载失败。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-107 日志/设置里的 `auto_check_update` 是假检查
+
+- 位置：`webapp/src/components/setting/mods/misc-viewer.tsx` 写 `auto_check_update`；
+  `AppBridge.ets:135 plugin:updater|check` 恒返回 `null`；`system-info-card.tsx:70` 启动 5 s 后自动调用，
+  `info?.available` 为 false 时弹「已是最新版本」。
+- 影响：用户以为检查过更新，实际什么都没查；每次冷启动可能弹一次假成功。
+- 建议：要么实现 GitHub Release 检查（走 `HttpClient`，对比 `get_version`），
+  要么隐藏 `auto_check_update` 并去掉自动检查；「检查更新」行保留跳 Release。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+## P2 — 功能缺失 / 契约不一致 / 体验
+
+### BUG-201 `getBaseConfig` 返回 kebab-case，前端类型是 camelCase
+
+- 位置：`entry/src/main/ets/bridge/MihomoBridge.ets:294` 直接返回 mihomo `/configs` 原始键
+  （`mixed-port` / `socks-port` / `allow-lan` / `log-level`）；
+  `webapp/vendor/tauri-plugin-mihomo-api/bindings/BaseConfig.ts` 期望 `mixedPort` / `socksPort` / `allowLan` / `logLevel`。
+- 影响：`clashConfig?.mixedPort` 等字段为 undefined；目前 `useDisplayedMixedPort` 有 fallback，
+  所以多数场景只是「显示回退」，但契约是错的，后续功能会踩。
+- 建议：在 ArkTS 侧做一次 kebab→camel 归一化，或改前端类型/消费点；二选一并写测试。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-202 代理视图缺 `fixed`，图钉永不显示
+
+- 位置：`AppBridge.ets:2234 groupRecord()` 没有 `fixed` 字段；`selected-nodes.json` 路径 helper 存在但无人读写。
+- 影响：代理页「已固定」图钉不显示，取消固定无效果；用户无法判断当前固定节点。
+- 建议：从 `verge/selected-nodes.json` 或内核 `now` 回填 `fixed`；或明确移除该 UI。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-203 拖 YAML 导入订阅读不到内容
+
+- 位置：`webapp/src/pages/profiles.tsx:124` 监听 `onDragDropEvent`，`readTextFile` 来自
+  `@tauri-apps/plugin-fs`；ArkTS 只注册了 `plugin:fs|exists`，没有 `read_text_file`，
+  也没有任何 drag-drop 事件源。
+- 影响：把 YAML 拖进窗口没有任何反应；用户以为支持拖拽。
+- 建议：实现 ArkWeb 的拖放事件 + `plugin:fs|read_text_file`，或去掉拖拽提示/监听。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-205 `get_pending_failures` 未注册，启动时打 warning
+
+- 位置：`store/store-reads.ts:50` 启动时调用；`AppBridge.installNoops()` 的数组里没有它。
+- 影响：每次启动 `console.warn`，功能上无 UI 影响（有 `.catch`）。
+- 建议：注册为返回 `[]` 的 noop，或让前端跳过。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 优先级 P3
+
+## P3 — 低影响 / 清理
+
+### BUG-301 `profiles.chain` 恒为 `[]` 的死字段
+
+- 位置：`profiles/ProfileStore.ets:182` 写 `root['chain'] = []`；
+  前端 `IProfiles_Serialize` 类型里根本没有 `chain`，实际链路在 `proxy-chain.json`。
+- 影响：无 UI 影响，只是 profiles.json 多一个永远为空的字段。
+- 建议：删除写入；或如果上游语义需要，改为真实同步。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-302 首页「系统代理地址」文案可能误导
+
+- 位置：`webapp/src/providers/app-data-provider.tsx:176-192` 在系统代理无效时回退
+  `127.0.0.1:<mixed-port>`；`clash-info-card.tsx:74` 标为「系统代理地址」。
+- 影响：鸿蒙没有系统代理，这个值实际是「本机 mixed-port，可手动填给其它应用」。
+  显示本身有用（README 也这么引导），但文案容易被理解为「系统代理已生效」。
+- 建议：改为「本机代理地址」或加 tooltip；**这是产品文案决定，先问主人**，不要直接删。
+- 状态：❓ 待产品决定 ｜ Owner：main
+
+### BUG-303 `vpn-status.json` 双进程读改写竞争
+
+- 位置：`core/RuntimeStatus.ets` 由主进程与 VPN 扩展都做「读→改→整对象写」；
+  `ClashVpnExtensionAbility.onDestroy` 还会用新对象覆盖。
+- 影响：低概率丢字段（connected/tunFd 闪烁）；目前未在真机观察到。
+- 建议：拆分文件或只允许扩展写、主进程只读；至少把 `onDestroy` 改成读改写。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+## 死按钮 / 静默 noop 专项
+
+`AppBridge.installNoops()`（`AppBridge.ets:2611` 起）会批量注册返回 `null` 的 noop。
+**noop 不会报错，所以「点了没反应」比「报 command not implemented」更难发现。**
+以下是前端有调用、ArkTS 侧是 noop 的命令，以及它们的真实可达性：
+
+| 命令 | 对应 UI / 触发 | 鸿蒙可达? | 判定 | 建议 |
+|---|---|---|---|---|
+| `install_service` / `uninstall_service` / `reinstall_service` / `repair_service` | 服务模式安装/卸载/迁移对话框 | 否：`get_runtime_state` 返回 `mode='Service'`、`serviceUsable=false`，`isSidecarMode=false` | 无影响 | 保持 noop；服务模式入口已隐藏 |
+| `continue_with_sidecar` | 服务迁移对话框 | 否：同上 | 无影响 | 保持 noop |
+| `cancel_update_download` | 更新下载中取消 | 否：应用内更新 UI 已隐藏/跳 Release | 无影响 | 保持 noop |
+| `upgrade_clash_core` | 内核设置「升级」 | 否：`clash-core-viewer.tsx` 用 `!IS_OHOS` 隐藏 | 无影响 | 保持 noop |
+| `change_clash_core` | 内核设置切换内核 | 否：列表项 `disabled={IS_OHOS}` | 无影响 | 保持 noop |
+| `invoke_uwp_tool` | 设置页 UWP 工具 | 否：`{isWIN && ...}` | 无影响 | 保持 noop |
+| `open_devtools` | 开发者工具 | 否：无 UI 调用点；shim `HIDDEN_HINTS` 也匹配 `openDevTools` | 无影响 | 保持 noop |
+| `take_service_*_notice` / `take_discarded_keys_notice` | 通知事件回调 | 否：ArkTS 只发 4 个 `verge://` 事件，不发 `service_core::*` / `enhance::discarded_keys` | 无影响 | 保持 noop |
+| `get_pending_failures` | 启动快照读取 | **是**（`store-reads.ts:50`） | 仅 warning | 注册返回 `[]` |
+
+> 审计方法教训：只搜 `register('xxx'` 会把 `installNoops` 数组误判成「未注册」。
+> 见 [LESSONS.md](LESSONS.md) §4.4。
+
+## 平台限制（🚫 查证过，不要再试）
+
+| 功能 | 结论 | 处理 |
+|---|---|---|
+| 系统代理（全局） | 三方应用无设置系统级代理的 API，只有应用级 `connection.setAppHttpProxy` | 置灰 + 说明 |
+| 开机自启设置 | `autoStartupManager` 只能查询自身，无三方设置接口 | 置灰，引导去系统「应用启动管理」 |
+| 静默启动 | 无系统级能力 | 置灰/隐藏 |
+| 应用内更新 | 无应用内升级通道 | 「检查更新」跳 GitHub Release；内核随包 |
+| 服务模式 | 鸿蒙没有 Windows Service / sidecar 语义 | 隐藏 |
+| 启动脚本 | 沙箱不能 exec 任意脚本 | 隐藏 |
+| DevTools | WebView 调试端口未开放 | 隐藏 |
+| 内核在线升级/切换 | 内核随包发布，无应用内替换通道 | 弹窗只留「重启」 |
+| 窗口背后的桌面模糊 | 应用侧只能采样本窗口渲染管线 | 近实色 + 分隔线，不要降 alpha 装毛玻璃 |
+| `startWindowIcon` 自适应 | 只能按系统深浅色取资源、按像素居中 | 自绘开屏，图标用透明图隐藏 |
+| hdc 装机/截图/拉日志 | 本沙箱 UDS 禁止 bind、`-s` 被禁 | 交主人 |
+| dlopen 任意 .so | 沙箱级 EPERM | 内核行为只能真机验 |
+| hmdfs chmod/硬链接/flock/fallocate | 不支持 / 恒 EACCES | 不要依赖 |
+
+## 刻意差异（不要「修」）
+
+这些是与上游不同的产品决定，不是 bug：
+
+1. 全局模式代理页显示 `GLOBAL` + **所有代理组**（GLOBAL 可折叠）。
+2. 大组测速：≤24 用组接口，大组逐条 + 并发 6。
+3. 切节点：立即返回 + 每组串行队列 + 前端乐观上屏。
+4. TUN 固定 mips / MTU 1400 / `172.19.0.1/30`。
+5. 无应用内更新；「检查更新」跳 Release；内核随包。
+6. 能力门禁用 `shim.ts` 的 `HIDDEN_HINTS` / `UNSUPPORTED_HINTS`，不改上游组件结构。
+
+## 待核实 / 后续补充
+
+- 内部审计 23 项里，本文已按当前代码核实大部分；剩余条目（尤其 A/B/C 组中与真机行为相关的）
+  由 Bug 修复对话在真机上逐项确认，确认后把状态从 `📋 未修` 改成 `✅ 已修（❓真机）` 或 `🚫 不适用`。
+- 旧内部审计原文：`codes/ClashVerge_OHOS/docs/HANDOFF-TO-BUGFIX.md` §12（本机，未入库）。
+- 新增问题先在这里建 `BUG-xxx`，确认要修再去 [TASKS.md](TASKS.md) 建任务。

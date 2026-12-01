@@ -155,6 +155,12 @@ sh scripts/build-hap.sh
 - 上游同步：当前基线为 `b3da333b`；同步上游时需处理 `use-render-list.ts` 等少量冲突，
   详见 [docs/PORTING.md](docs/PORTING.md) 的「上游跟进」一节。
 
+## 参与开发
+
+本项目由多个对话 / agent 协作维护。**任务板、已知问题、构建环境、逐轮日志**见
+[docs/README.md](docs/README.md)；接手前先读 [docs/STATUS.md](docs/STATUS.md) 与
+[docs/WORKFLOW.md](docs/WORKFLOW.md)。
+
 ## 许可证与致谢
 
 本项目以 **GNU General Public License v3.0** 发布，完整文本见 [LICENSE](LICENSE)。
