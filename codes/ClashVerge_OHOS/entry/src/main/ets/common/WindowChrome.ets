@@ -20,11 +20,24 @@ export class WindowChrome {
 
   private static main: window.Window | null = null;
   private static preferSystem: boolean = false;
+  /** 系统默认标题栏高度（首次 attach 时读取，切换回系统标题栏时还原） */
+  private static defaultDecorHeight: number = 0;
 
   /** onWindowStageCreate 的 loadContent 回调里调用（该 API 必须在 loadContent 之后才生效） */
   static attach(main: window.Window, filesDir: string): void {
     WindowChrome.main = main;
     WindowChrome.preferSystem = WindowChrome.readPreference(filesDir);
+    // 先记下系统默认标题栏高度：沉浸式会把 DecorHeight 改成 67vp，
+    // 之后切回「系统标题栏」必须还原默认值，否则会留着一个偏高的标题栏（主人反馈“太宽”）。
+    try {
+      const height = main.getWindowDecorHeight();
+      if (height > 0) {
+        WindowChrome.defaultDecorHeight = height;
+      }
+    } catch (e) {
+      Log.w('WindowChrome', `read default decor height failed: ${Log.err(e as Object)}`);
+    }
+    Log.i('WindowChrome', `default decor height=${WindowChrome.defaultDecorHeight}`);
     WindowChrome.apply();
   }
 
@@ -52,8 +65,12 @@ export class WindowChrome {
     }
     try {
       if (WindowChrome.preferSystem) {
-        // 显示系统标题栏：装饰可见；三键/悬停标题栏交回系统默认
+        // 显示系统标题栏：装饰可见；三键/悬停标题栏交回系统默认；
+        // 高度必须还原系统默认（沉浸式写过 67vp，不还原就是“太宽”）
         main.setWindowDecorVisible(true);
+        if (WindowChrome.defaultDecorHeight > 0) {
+          main.setWindowDecorHeight(WindowChrome.defaultDecorHeight);
+        }
         main.setWindowTitleButtonVisible(true, true, true);
         main.setTitleAndDockHoverShown(true, true);
       } else {

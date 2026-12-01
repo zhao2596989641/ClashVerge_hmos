@@ -8,10 +8,12 @@ import { connection, http } from '@kit.NetworkKit';
 import { AppCtx } from '../common/AppCtx';
 import { AppTheme } from '../common/AppTheme';
 import { WindowChrome } from '../common/WindowChrome';
+import { WebOrigin } from '../common/WebOrigin';
 import {
   APP_VERSION_NAME,
   BUNDLE_NAME,
   CONTROLLER_PORT,
+  LOCAL_SERVER_PORT,
   DIR_LOGS,
   DIR_PROFILES,
   DIR_RUNTIME,
@@ -222,6 +224,31 @@ export class AppBridge {
       });
     }
     return false;
+  }
+
+  /**
+   * Clash 自己占用的端口（mixed / socks / http / redir / tproxy）+ 本地静态服务端口。
+   * 外部控制器端口与它们冲突时，必须**立即**报错，而不是等 20s 自检失败（主人在 7890 上踩到）。
+   */
+  private static clashOwnedPorts(verge: VergeConfig): string[] {
+    const ports: string[] = [];
+    const mixed = verge.getNumber('verge_mixed_port', 7890);
+    ports.push(`${mixed}|mixed-port`);
+    if (verge.getBool('verge_socks_enabled', false)) {
+      ports.push(`${verge.getNumber('verge_socks_port', 7891)}|socks-port`);
+    }
+    if (verge.getBool('verge_http_enabled', false)) {
+      ports.push(`${verge.getNumber('verge_port', 7897)}|http-port`);
+    }
+    if (verge.getBool('verge_redir_enabled', false)) {
+      ports.push(`${verge.getNumber('verge_redir_port', 7895)}|redir-port`);
+    }
+    if (verge.getBool('verge_tproxy_enabled', false)) {
+      ports.push(`${verge.getNumber('verge_tproxy_port', 7896)}|tproxy-port`);
+    }
+    const web = WebOrigin.port > 0 ? WebOrigin.port : LOCAL_SERVER_PORT;
+    ports.push(`${web}|LocalServer`);
+    return ports;
   }
 
   /** 保存端口前探测：返回 conflict 结果对象，null 表示都没占用 */
@@ -1464,6 +1491,21 @@ export class AppBridge {
               throw new Error('外部控制器只允许回环地址，格式 127.0.0.1:端口');
             }
             if (parsed !== nextPort) {
+              // ① 先排除 Clash 自己占用的端口（mixed/socks/http/redir/tproxy/本地服务）：
+              //    bind 探测在部分套接下会误判空闲，这里必须用配置直接比对，保证立刻报错。
+              const owned = AppBridge.clashOwnedPorts(verge);
+              for (let i = 0; i < owned.length; i++) {
+                const parts = owned[i].split('|');
+                if (Number(parts[0]) === parsed) {
+                  throw new Error(`端口 ${parsed} 已被 Clash 的 ${parts[1]} 占用`);
+                }
+              }
+              // ② connect 判活：有别的程序在听就立刻失败
+              const listening = await PortProbe.isListening('127.0.0.1', parsed, 800);
+              if (listening) {
+                throw new Error(`端口 ${parsed} 已被其他程序占用`);
+              }
+              // ③ bind 兜底（绑得住才继续）
               const free = await PortProbe.isAvailable('tcp', '127.0.0.1', parsed);
               if (!free) {
                 throw new Error(`端口 ${parsed} 已被占用`);

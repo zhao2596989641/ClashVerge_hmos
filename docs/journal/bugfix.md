@@ -201,3 +201,21 @@
   `tsc --noEmit` 对本轮前端文件无新增错误；HAP 编译 ✅ `76,076,525 B`（22:15，md5 447d6f5a…）；
   HAP 内确认含 `export_logs` / `LogExport` / 导出日志文案；**脚本 hdc 分支与真机导出流程 ❓**。
 - 交接：真机点一次「导出日志」，把 zip 发出来即可；hdc 分支若不可用会写进包内 README。
+
+## 2026-12-01 22:30 · 真机反馈三项修复
+
+- 背景：主人装机反馈 3 个问题（托盘 TUN 不变色 / 系统标题栏太宽 / 控制器填 7890 要等 20s 才失败）。
+- 改动：
+  1. 托盘 TUN 状态图标：新增内置 `rawfile/icons/tray_tun_white.png` / `tray_tun_black.png`
+     （取上游 `tray-icon-tun.ico` 的 48×48 PNG，白色版 + 重着色黑色版）；`TrayIcon.resolveIcons`
+     在 TUN 开且未设自定义图时使用它，TUN 关保持原默认白/黑图。NOTICE 补素材归属（GPL-3.0）。
+  2. 标题栏高度：`WindowChrome.attach` 首次读取 `getWindowDecorHeight()` 记为系统默认值；
+     切回「系统标题栏」时 `setWindowDecorHeight(默认值)`，不再残留沉浸式的 67vp。
+  3. 控制器端口冲突：`PortProbe.isListening()`（TCP connect 判活）+ `AppBridge.clashOwnedPorts()`
+     （mixed/socks/http/redir/tproxy/LocalServer 名单）。保存时三级快速判定，冲突立即报错，
+     不再等 20s 自检失败。
+- 验证：HAP 编译 ✅ `76,092,894 B`（2026-12-01 22:26，md5 040bcee5…）；包内确认含两张 TUN 图标与
+  `defaultDecorHeight` / `clashOwnedPorts` / `isListening`；**真机 ❓**（本次修复本身就是真机反馈驱动，
+  需主人再验一次）。
+- 交接：若托盘图标仍不变，检查 hilog `[Tray] icon refreshed tun=true` 与 `updateStatusBarIcon` 是否报错；
+  若标题栏仍偏宽，记录 `getWindowDecorHeight()` 读到的默认值。

@@ -17,8 +17,11 @@
 - 基线版本：`b3da333b`（2026-11-13，`v2.5.10-65-gb3da333b`），`package.json` 版本 `2.6.0-dev`
 - 修改内容：
   - 新增鸿蒙 Tauri 兼容层 `src/ohos/shim.ts` 与乐观选择缓存 `src/services/pending-selection.ts`
-  - 修改 22 个 `src` 文件（托盘/设置/首页/代理页/订阅服务等），完整清单见
+  - 修改 31 个 `src` 文件（托盘/设置/首页/代理页/订阅服务等），完整清单见
     [docs/PORTING.md](docs/PORTING.md)
+  - 内置托盘状态图标 `codes/ClashVerge_OHOS/entry/src/main/resources/rawfile/icons/tray_tun_white.png`
+    与 `tray_tun_black.png` 取自上游 `src-tauri/icons/tray-icon-tun.ico`（GPL-3.0-only），
+    用于在 TUN 开启时切换托盘图标
   - 调整 `vite.config.mts`（本地静态服务、`IS_OHOS`、样式降级）与 `package.json`（本地 vendor 依赖）
   - 新增本地 vendor 的 `tauri-plugin-mihomo-api`（内容与上游插件 0.7.1 一致）
 - 许可证文本：`codes/ClashVerge_OHOS/webapp/LICENSE`

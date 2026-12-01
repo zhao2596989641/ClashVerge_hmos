@@ -198,6 +198,19 @@ export class TrayIcon {
       const customIcons: statusBarManager.StatusBarIcon = { white: pixel, black: pixel };
       return customIcons;
     }
+    // TUN 开启且用户没设 TUN 自定义图：用内置的 TUN 状态图（主人 2026-12-01 反馈“开 TUN 不变色”）。
+    // 这套图来自上游 Clash Verge Rev（GPL-3.0，非 macOS 的彩色状态图标），
+    // 白色版给深色壁纸、黑色版给浅色壁纸；TUN 关闭时仍用原来的默认白/黑图（保持原状）。
+    if (tunOn) {
+      try {
+        const tunWhite = await this.loadIcon('icons/tray_tun_white.png');
+        const tunBlack = await this.loadIcon('icons/tray_tun_black.png');
+        const tunIcons: statusBarManager.StatusBarIcon = { white: tunWhite, black: tunBlack };
+        return tunIcons;
+      } catch (e) {
+        Log.w('Tray', `load builtin tun icon failed: ${Log.err(e as Object)}`);
+      }
+    }
     const white = await this.loadIcon('icons/tray_white.png');
     const black = await this.loadIcon('icons/tray_black.png');
     const icons: statusBarManager.StatusBarIcon = { white: white, black: black };

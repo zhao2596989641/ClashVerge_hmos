@@ -39,6 +39,33 @@ export class PortProbe {
     return addr;
   }
 
+  /**
+   * true = 该端口上**已经有服务在监听**（connect 得通）。
+   *
+   * 为什么不能只靠 bind 探测：部分平台/套接下 bind 会成功（SO_REUSEADDR 语义），
+   * 于是「端口已被内核 mixed-port 占用」被误判为空闲，保存后要等控制器自检 20s 才失败。
+   * connect 是端到端判据：有人监听就一定连得上。
+   */
+  static async isListening(host: string, port: number, timeoutMs: number): Promise<boolean> {
+    const tcp = socket.constructTCPSocketInstance();
+    try {
+      const options: socket.TCPConnectOptions = {
+        address: PortProbe.netAddress(host, port),
+        timeout: timeoutMs,
+      };
+      await tcp.connect(options);
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      try {
+        await tcp.close();
+      } catch (e) {
+        // ignore
+      }
+    }
+  }
+
   /** true = 本进程能在这个 地址:端口 上监听（即端口空闲） */
   static async isAvailable(transport: string, host: string, port: number): Promise<boolean> {
     if (transport === 'udp') {

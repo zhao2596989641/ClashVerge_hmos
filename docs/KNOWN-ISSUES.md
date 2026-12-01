@@ -35,7 +35,11 @@
   与 BUG-102 的置灰/只读方案一起做。
 - 修复：2026-12-01 `fix(bugfix)`。`patch_clash_config` 收到 `tun` 键一律剔除、不下发内核；
   TUN 设置入口也按主人决定隐藏（见 BUG-102），双保险。
-- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
+- **真机反馈修复（2026-12-01 晚）**：开启 TUN 图标不变。原因：只在用户设置了「TUN 托盘图标」
+  时才换图，没设置就保持默认。现按上游语义补内置状态图：TUN 开 → 用包内
+  `icons/tray_tun_white.png` / `tray_tun_black.png`（取自上游 `tray-icon-tun.ico`，白/黑两版），
+  TUN 关 → 仍用原来的默认白/黑图（保持原状）。
+- 状态：✅ 代码（真机复测待验）｜ Owner：bugfix
 
 ### BUG-012 内容变更不重载内核（`applyRuntime` 被路径去重挡住）
 
@@ -126,7 +130,10 @@
 - **主人决定（2026-12-01）**：不做适配，**直接隐藏入口**——首页与设置页 TUN 卡片的设置齿轮不再显示，
   `TunViewer` 在鸿蒙不挂载；同时 `patch_clash_config` 剔除 `tun` 段（BUG-115 守卫）。
 - 修复：2026-12-01 `fix(bugfix)`，见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §1。
-- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
+- **真机反馈修复（2026-12-01 晚）**：打开系统标题栏后「太宽」。原因：沉浸式把 DecorHeight
+  设成了 67vp，切回系统标题栏时没有还原。现在 `WindowChrome.attach` 首次读取
+  `getWindowDecorHeight()` 记为系统默认值，打开系统标题栏时还原默认高度。
+- 状态：✅ 代码（真机复测待验）｜ Owner：bugfix
 
 ### BUG-103 外部控制器（含 CORS 子弹窗）整块无效
 
@@ -180,7 +187,11 @@
   - CORS 改用用户配置，但自动追加页面 origin（避免用户改白名单把应用自己拦掉）；
   - `get_verge_config` 脱敏密钥；`controller-viewer` 隐藏启用开关。
   - 详见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §2（**待主对话复核**）。
-- 状态：✅ 代码 / ❓ 真机 + 待主对话复核 ｜ Owner：bugfix
+- **真机反馈修复（2026-12-01 晚）**：输入 7890（mixed-port）时之前要等约 20 s 自检失败才报错。
+  原因：bind 探测在部分套接下误判空闲。现在保存前做三级快速判定：
+  ① 比对 Clash 自己占用的端口（mixed/socks/http/redir/tproxy/LocalServer）→ 立即报「已被 Clash 的 mixed-port 占用」；
+  ② TCP connect 判活（有程序在听就立即失败）；③ bind 兜底。只有都通过才重载内核。
+- 状态：✅ 代码（真机复测待验）｜ Owner：bugfix
 
 ### BUG-104 托盘图标：设置里 3 个「自定义图片」入口全部无效（不是 Windows 变色图标）
 

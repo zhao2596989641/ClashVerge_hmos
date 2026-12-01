@@ -245,3 +245,20 @@ webapp（无改动，沿用 layout-viewer 的浏览按钮）
 - 托盘「系统代理状态图标」（鸿蒙无系统代理）。
 - 外部控制器对外监听（非回环）与 TLS。
 - 上游 rebase（保持 ⛔ 暂停）。
+---
+
+## 9. 真机反馈后的补丁（2026-12-01 22:26）
+
+主人装机验出 3 个问题，已修（同一 HAP）：
+
+1. **托盘开启 TUN 后图标不变**：原实现只在用户设置「TUN 托盘图标」时才换图。
+   现按上游语义补内置状态图：`rawfile/icons/tray_tun_white.png` / `tray_tun_black.png`
+   （取自上游 `tray-icon-tun.ico`，GPL-3.0，NOTICE 已注明），TUN 开且未设自定义图时使用；
+   TUN 关仍用原默认白/黑图。
+2. **系统标题栏太宽**：沉浸式把 `DecorHeight` 设成 67vp，切回系统标题栏时没还原。
+   现在 `WindowChrome.attach` 首次读 `getWindowDecorHeight()` 记默认值，打开系统标题栏时还原。
+3. **控制器填 7890 要等 20s 才失败**：bind 探测会误判空闲。现在保存前三级快速判定：
+   Clash 自有端口名单（mixed/socks/http/redir/tproxy/LocalServer）→ TCP connect 判活 → bind 兜底；
+   冲突立即报错，不再重载内核。
+
+真机复测请覆盖 §5 的第 7、9/10、11/12 条。
