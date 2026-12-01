@@ -182,3 +182,22 @@
 - 回档：annotated tag `backup-2026-12-01-pre-adapt` → `2ee7d77`（四项适配之前的最后提交），两端都推了。
 - 产物：HAP `76,047,426 B`（2026-12-01 21:57），md5 `3ed4bdd60c5cb0d64960eb1d8f9cf475`；真机 ❓。
 - 交接：真机验证后把结果告诉 Bug 修复对话；主对话按 `REV-001` 复核 `HANDOFF-2026-12-01-ADAPTATIONS.md` §2/§7。
+
+## 2026-12-01 22:15 · 新增「一键导出日志」（应用内 zip + 主机脚本）
+
+- 背景：应用日志在沙箱里，普通文件管理器/hdc shell 读不到；主人在问有没有导出脚本。
+- 改动：
+  - 新增 `core/LogExporter.ets`：把 app/core 日志（尾部截取）、runtime 控制文件、脱敏后的
+    verge.json、诊断摘要打成 zip，经系统保存选择器落到用户可见位置（Download 等）。
+    自动脱敏订阅/节点 URI、非本机链接、token/secret/password/auth/key、Bearer。
+  - `AppBridge` 注册 `export_logs`；前端设置 → Verge 高级设置新增「导出日志」行
+    （`setting-verge-advanced.tsx` / `cmds.ts` / `bindings.ts` / en·zh `settings.json` /
+    生成版 `i18n-keys.ts`、`i18n-resources.ts`）。
+  - 新增 `scripts/export-logs.sh`：收集 ~/Downloads 里应用内导出的 zip + hdc 抓
+    ClashVerge/ClashFdRelay hilog + 设备/包信息 + 尝试拉沙箱，输出
+    `clash-verge-support-<时间>.zip`；支持 --out/--from/--no-hdc。
+  - 文档：`docs/ENV.md` §4.1；PORTING 补丁清单 27 → 31 个文件。
+- 验证：`sh -n` 通过；`--no-hdc --from` 实测能收集/打包（zip 路径验证）；
+  `tsc --noEmit` 对本轮前端文件无新增错误；HAP 编译 ✅ `76,076,525 B`（22:15，md5 447d6f5a…）；
+  HAP 内确认含 `export_logs` / `LogExport` / 导出日志文案；**脚本 hdc 分支与真机导出流程 ❓**。
+- 交接：真机点一次「导出日志」，把 zip 发出来即可；hdc 分支若不可用会写进包内 README。

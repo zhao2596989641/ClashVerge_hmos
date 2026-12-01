@@ -30,6 +30,7 @@
 | BUG-017 | P1 | ✅ 已完成 | bugfix | 托盘图标自定义入口无效 | 自定义图 + TUN 状态图；命名/目录对齐上游 | — | `KNOWN-ISSUES` BUG-104 / BUG-105 |
 | BUG-018 | P2 | 📋 待办 | bugfix | `save_profile_file` 恒 valid，非法 YAML 照收 | 非法内容返回 `invalid` 并保留原文件 | BUG-015/016 之后 | `KNOWN-ISSUES` BUG-101 |
 | REV-001 | P1 | 📋 待办 | main | 复核本轮四项适配（重点：外部控制器真配置） | 按 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §7 逐条给结论 | 主人转交 | HAP 76,047,426 B（2026-12-01 21:57） |
+| FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |

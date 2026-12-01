@@ -115,6 +115,46 @@ strings entry/libs/arm64-v8a/libclash_core.so | grep -c 'bridge/enhance'   # 确
 
 本沙箱**不能** hdc 装机 / 截图 / 拉日志（UDS 禁止 bind）；这些只能主人在自己终端做。
 
+### 4.1 一键导出日志（排查问题先做这个）
+
+应用日志在沙箱 `filesDir/verge/logs/` 里，普通文件管理器和 hdc 的 shell 用户都读不到，
+所以有两条路，**优先用应用内导出**：
+
+**A. 应用内（推荐，免 hdc、已脱敏）**
+
+设置 → Verge 高级设置 → **导出日志** → 系统保存对话框选 Download → 得到一个
+`clash-verge-logs-<时间>.zip`，直接发出来即可。包内包含：
+
+| 文件 | 内容 |
+|---|---|
+| `README.txt` | 说明、版本、脱敏规则 |
+| `diagnostic.txt` | 设备 / 内核 / 配置摘要（含最近 80 行应用日志） |
+| `logs/app.log*` | 应用日志（含轮转，按文件尾部截取） |
+| `logs/core.log*` | 内核子进程日志（单文件最多尾部 2 MB） |
+| `runtime/*.json` | `status` / `vpn-status` / `reload` / `tun` 控制文件 |
+| `config/verge.redacted.json` | 应用设置（去掉 WebDAV 与控制器密钥） |
+
+打包时自动脱敏：节点/订阅 URI、非本机 http(s) 链接、`token`/`secret`/`password`/`auth`/`key`
+参数、`Bearer` 令牌。**不包含**订阅原文、profiles.json、备份、图标。
+
+**B. 主机侧脚本（顺带抓系统 hilog）**
+
+```bash
+cd codes/ClashVerge_OHOS
+sh scripts/export-logs.sh                       # 默认输出到 ~/Downloads
+sh scripts/export-logs.sh --out /path/to/dir    # 自定义输出目录
+sh scripts/export-logs.sh --from /path/to/dir   # 额外打包一个目录（如系统日志 App 的导出）
+sh scripts/export-logs.sh --no-hdc              # 只收集应用内导出的 zip，不碰设备
+```
+
+脚本会：收集 `~/Downloads` 里最近的 `clash-verge-logs-*.zip`、用 hdc 抓
+`ClashVerge` / `ClashFdRelay` 两个 tag 的 hilog（约 15 s）、收集设备与包信息、
+尝试 `hdc file recv` 应用沙箱日志（普通应用通常无权限，失败会记录），最后打成
+`clash-verge-support-<时间>.zip`（有 zip 用 zip，否则 python3，再否则 tar.gz）。
+
+> 注意：系统 hilog **未脱敏**；发送前请自行检查。应用沙箱直接拉取在非 root hdc 下基本不可用，
+> 这也是为什么主路径是应用内导出。
+
 ## 5. Git 与推送
 
 ### 5.1 远端
