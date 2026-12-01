@@ -13,10 +13,10 @@
 
 目前没有确认的 P0。若发现，立即升级到本区并通知主人。
 
-## 审计遗留：已修（代码） / 无影响
+## 审计遗留：逐项状态对照
 
-2026-11-26 的内部审计 23 项里，下面这些在 `bc6fddb` / `5fabf0c` 中已改，
-**代码里有实现，但都还没真机验证**：
+2026-11-26 的内部审计 23 项，当前代码上的状态如下（详细修复建议见 P1/P2/P3 的 BUG 条目）。
+标「✅ 代码」的表示 `bc6fddb` / `5fabf0c` 里有实现，**但都还没真机验证**：
 
 | 原编号 | 问题 | 修复证据 | 状态 |
 |---|---|---|---|
@@ -27,11 +27,11 @@
 | B2 | 日志四项设置无效 | `common/Logger.ets:57 configure()`；`AppBridge.ets:168` 调用 | ✅ 代码 / ❓ 真机 |
 | B5 | 订阅更新事件不发 | `profiles/ProfileScheduler.ets:104-114` 发 `verge://timer-updated` 等 | ✅ 代码 / ❓ 真机 |
 | B7 | 「编辑文件」点了没反应 | `AppBridge.ets:1841` `view_profile` 调 `openLocalPath()` | ✅ 代码 / ❓ 真机 |
-| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:40` 排除列表 | ✅ 代码 / ❓ 真机 |
+| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:39-42` 已排除 core/runtime/logs/backups，但**未排除 `verge/icons`** | 🔧 部分修（P2） |
 | C2 | 内核日志 page 看不到 | `AppBridge.ets:1417` `get_runtime_logs` 增加 `core.log` | ✅ 代码 / ❓ 真机 |
 | C3 | Windows 备份恢复假成功 | `core/BackupService.ets:178` 校验 `profiles.json`/`verge.json` | ✅ 代码 / ❓ 真机 |
 | C4 | `vpn-status.json` 双进程竞争 | 仍是读改写；影响低，未观察到真机问题 | 📋 未修（P3） |
-| C8 | `profiles.chain` 恒 `[]` | 前端类型里没有该字段，实际链路在 `proxy-chain.json` | 🚫 无影响（死字段，P3 清理） |
+| C8 | `profiles.chain` 恒 `[]` | `ProfileStore.ets:182` 与 `AppBridge.ets:1804` 都写 `chain=[]`；真实链路在 `proxy-chain.json` | 📋 未修（P3，是否被前端消费待确认） |
 
 ## P1 — 用户可见的假成功 / 死按钮
 
@@ -65,26 +65,28 @@
 - 建议：整块置灰并说明「鸿蒙只允许本机控制器，端口/密钥由应用管理」；或把真实值只读展示。
 - 状态：📋 未修 ｜ Owner：bugfix
 
-### BUG-104 托盘自定义图标 3 个入口是死开关
+### BUG-104 托盘图标相关开关全部无效
 
 - 位置：`webapp/src/components/setting/mods/layout-viewer.tsx` 的
   `commonTrayIcon` / `sysproxyTrayIcon` / `tunTrayIcon` 三个 Item（约 504 / 560 / 614 行）
   写入 `common_tray_icon` / `sysproxy_tray_icon` / `tun_tray_icon`；
-  `entry/src/main/ets/core/TrayIcon.ets:50` 永远加载包内 `icons/tray_white.png` / `tray_black.png`，
+  `enable_tray_icon` 开关（约 436-445 行）也没有后端读取；
+  `entry/src/main/ets/core/TrayIcon.ets:42-52` 永远加载包内 `icons/tray_white.png` / `tray_black.png`，
   只读 `tray_event`，不读这些键。
-- 影响：用户点「浏览」选自定义托盘图标，保存成功，托盘毫无变化；选完预览也是空的（见 BUG-105）。
+- 影响：用户点「浏览」选自定义托盘图标、开关托盘图标，保存成功，托盘毫无变化；
+  选完预览也是空的（见 BUG-105）。
 - 补充：`tray_icon`（单色/彩色）与 `enable_tray_speed` 两项在 `layout-viewer.tsx` 里是
   `OS === 'macos'` 才渲染，鸿蒙看不到，不算 bug。
-- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么把这三个入口隐藏；
+- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么把这几个入口隐藏；
   按主人规矩，先汇报再决定，不要留假开关。
 - 状态：📋 未修 ｜ Owner：bugfix
 
 ### BUG-105 自定义托盘图标文件名约定不一致，预览必 404
 
-- 位置：前端 `layout-viewer.tsx:43-46` 拼 `${name}-${updateTime}.png`（连字符）；
-  后端 `IconService.copyIcon()` 写 `${name}_${currentT}.${ext}`（下划线）。
-- 影响：即使 BUG-104 实现了托盘图标，选完图预览仍是裂图/空。
-- 建议：统一一种命名（建议后端跟随前端 `name-updateTime.png`，或前端改用后端返回值）。
+- 位置：前端 `layout-viewer.tsx:43-46` 拼 `filesDir/icons/${name}-${updateTime}.png`（连字符、`filesDir/icons`）；
+  后端 `IconService.copyIcon()` 写 `verge/icons/${name}_${currentT}.${ext}`（下划线、`verge/icons`）。
+- 影响：即使 BUG-104 实现了托盘图标，选完图预览仍是 404 裂图——**命名和目录两处都不一致**。
+- 建议：统一命名与目录（建议后端返回实际路径，前端直接用返回值；或两端都改成 `verge/icons/name-updateTime.png`）。
 - 状态：📋 未修 ｜ Owner：bugfix ｜ 依赖：BUG-104
 
 ### BUG-106 代理提供者面板永久不渲染
@@ -92,18 +94,38 @@
 - 位置：`entry/src/main/ets/bridge/AppBridge.ets:2184` 起：`providerState='ready'`、
   `providers=[]` 写死；前端在空数组时整块 `return null`。
 - 影响：上游的「代理提供者」功能在鸿蒙上完全不可见；用户无法更新/健康检查 provider。
-- 建议：映射 mihomo `/providers/proxies` + `/providers/rules` 到 `providers`；
-  如果本轮不做，至少在文档里标「未实现」，不要让它看起来像加载失败。
+- 补充：`AppBridge.ets:1551` 的 `sync_runtime_providers` 也是恒返回 `null` 的 noop，
+  即使补上列表也不会同步运行态。
+- 建议：映射 mihomo `/providers/proxies` + `/providers/rules` 到 `providers`，并实现
+  `sync_runtime_providers`；如果本轮不做，至少在文档里标「未实现」，不要让它看起来像加载失败。
 - 状态：📋 未修 ｜ Owner：bugfix
 
 ### BUG-107 日志/设置里的 `auto_check_update` 是假检查
 
-- 位置：`webapp/src/components/setting/mods/misc-viewer.tsx` 写 `auto_check_update`；
+- 位置：`webapp/src/components/setting/mods/misc-viewer.tsx:25,58` 写 `auto_check_update`（前端兜底 `true`，
+  但 `VergeConfig.ets:69` 的后端默认是 `false`，设置页显示与真实默认不一致）；
   `AppBridge.ets:135 plugin:updater|check` 恒返回 `null`；`system-info-card.tsx:70` 启动 5 s 后自动调用，
   `info?.available` 为 false 时弹「已是最新版本」。
 - 影响：用户以为检查过更新，实际什么都没查；每次冷启动可能弹一次假成功。
 - 建议：要么实现 GitHub Release 检查（走 `HttpClient`，对比 `get_version`），
   要么隐藏 `auto_check_update` 并去掉自动检查；「检查更新」行保留跳 Release。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-108 `update_profile` 下载失败只打日志，前端当成功
+
+- 位置：`entry/src/main/ets/bridge/AppBridge.ets:1915-1928`
+- 证据：下载失败只 `Log.w` 后 `return null`，没有 throw；前端 `mutate` 收到 null 视为成功。
+- 影响：手动更新订阅失败仍弹「更新成功」，用户以为订阅已更新，实际还是旧配置。
+- 建议：失败时 throw（带上 HTTP 状态/原因），让前端 `mutate` 走错误提示；
+  成功时返回真实的新内容/时间。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-109 `patch_base_config` 保存失败静默成功
+
+- 位置：`entry/src/main/ets/bridge/MihomoBridge.ets:308-315`
+- 证据：用 `MihomoBridge.call` 而不是 `mustCall`，非 2xx 不抛错、直接返回 null。
+- 影响：在设置里改 Clash 基础配置，内核拒绝/端口冲突时界面仍显示保存成功。
+- 建议：改用 `mustCall`；失败时把内核返回的错误抛给前端。
 - 状态：📋 未修 ｜ Owner：bugfix
 
 ## P2 — 功能缺失 / 契约不一致 / 体验
@@ -132,6 +154,14 @@
   也没有任何 drag-drop 事件源。
 - 影响：把 YAML 拖进窗口没有任何反应；用户以为支持拖拽。
 - 建议：实现 ArkWeb 的拖放事件 + `plugin:fs|read_text_file`，或去掉拖拽提示/监听。
+- 状态：📋 未修 ｜ Owner：bugfix
+
+### BUG-110 `unfixed_proxy` 取消固定失败静默
+
+- 位置：`entry/src/main/ets/bridge/MihomoBridge.ets:410-416`
+- 证据：用 `call` 而不是 `mustCall`，DELETE 失败也返回 null。
+- 影响：用户点「取消固定」失败时无提示，图钉状态可能与实际不一致。
+- 建议：改用 `mustCall`；与 BUG-202 的 `fixed` 回填一起修。
 - 状态：📋 未修 ｜ Owner：bugfix
 
 ## P3 — 低影响 / 清理

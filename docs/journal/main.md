@@ -38,3 +38,20 @@
 - 改动：修正 `KNOWN-ISSUES.md` 的死按钮/noop 专项、BUG-104/105、删除误报的 BUG-205；更新 `LESSONS.md` §4.4。
 - 验证：逐条追调用链 + 平台条件 + shim 隐藏规则；未改业务代码。
 - 交接：Bug 修复对话直接按 `KNOWN-ISSUES.md` 的 P1 假成功列表开工即可。
+
+## 2026-12-01 17:58 · 审计 23 项预核查完成
+
+- 目标：把内部审计 A1–A7 / B1–B8 / C1–C8 在**当前代码**上的状态核实清楚，供 Bug 修复对话直接开工。
+- 结论：
+  - 代码已修、待真机：A1 端口探测、A5 Geo 更新、A7 provider 非 2xx 抛错、B1 自动备份、B2 日志设置、
+    B5 订阅事件、B7 打开文件、C2 core.log、C3 恢复校验。
+  - 未修：A2 TUN 5 字段、A3 外部控制器、A4 save_profile_file 假 valid、A6 provider 面板、B3/B4 托盘图标、
+    B6 拖拽 YAML、B8 auto_check_update、C4 vpn-status 竞争、C5 系统代理地址、C6 getBaseConfig 命名、
+    C7 fixed、C8 chain。
+  - 部分修：C1 备份已排除 core/runtime/logs/backups，但未排除 `verge/icons`。
+  - 新增发现（已补进 `KNOWN-ISSUES.md`）：`update_profile` 下载失败只打日志（BUG-108）、
+    `patch_base_config` 用 call 不用 mustCall（BUG-109）、`unfixed_proxy` 静默失败（BUG-110）、
+    `sync_runtime_providers` noop（并入 BUG-106）。
+- 改动：更新 `KNOWN-ISSUES.md`、`TASKS.md`、`LESSONS.md`。
+- 验证：逐项读当前代码 + 行号证据；未改业务代码，未真机验证。
+- 交接：Bug 修复对话按 `KNOWN-ISSUES.md` 的 P1 → P2 → P3 顺序开工；先做真机验证的 3 个提交。

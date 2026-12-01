@@ -12,12 +12,15 @@
 | DOC-001 | P0 | ✅ 已完成 | main | 建立文档骨架：README / STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal | 9 个文件齐全；新对话只读文档能接手；无敏感信息；单独提交并推送 | — | `9f8450e` |
 | DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 推送后两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认（后续文档提交已推进） | — | `64b98e7` `bc6fddb` `5fabf0c` |
 | DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（24 个文件；23 行，第 21 行含 en/zh 两份） | DOC-001 | `9f8450e` |
-| BUG-001 | P0 | 🔧 进行中 | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 每项给出 `已修 / 部分修 / 未修 / 不适用` + 文件行号证据 + 对用户影响 | DOC-001 | — |
+| BUG-001 | P0 | ✅ 已完成（预核查） | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 结论已写入 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)：10 项代码已修待真机、12 项未修/部分修、C4/C8 低影响 | DOC-001 | — |
 | BUG-002 | P0 | ✅ 已完成（预核查） | bugfix | 核实 15 条「前端有调用、ArkTS 未注册」的命令是否构成用户可见死按钮 | 结论：15 条全部已注册（14 null noop + `get_pending_failures` 返回 `[]`），均被平台条件/无入口/事件不发挡住，无用户可见死按钮 | DOC-001 | — |
 | BUG-003 | P0 | 📋 待办 | bugfix + 主人 | 对 2026-11-26 最后 3 个提交做真机验证 | 按 [ENV.md](ENV.md) 判据逐项确认；缺失项标 ❓ | 主人装机 | `5fabf0c` |
 | BUG-004 | P1 | 📋 待办 | bugfix | 把「确认不可用且平台无能力」的入口置灰/隐藏 | 每个入口有 `data-setting-target` 或等价标记；不再出现「点了没反应」 | BUG-001、BUG-002 | — |
 | BUG-005 | P1 | 📋 待办 | bugfix | 修「实现得了但没实现/假成功」的问题 | 每项有代码改动 + 编译通过 + 真机判据或 ❓ | BUG-001、BUG-002 | — |
 | BUG-006 | P1 | 📋 待办 | bugfix | 出一版汇总 HAP 交主人验证 | HAP 路径/大小/时间写进日志；真机问题回收成任务 | BUG-003/004/005 | — |
+| BUG-007 | P1 | 📋 待办 | bugfix | 修 `update_profile` 下载失败仍弹「更新成功」 | 失败 throw 并弹错误；成功返回真实新内容/时间 | BUG-001 | `KNOWN-ISSUES` BUG-108 |
+| BUG-008 | P1 | 📋 待办 | bugfix | 修 `patch_base_config` 静默成功 | 改用 `mustCall`；内核拒绝时前端收到错误 | BUG-001 | `KNOWN-ISSUES` BUG-109 |
+| BUG-009 | P2 | 📋 待办 | bugfix | 备份排除 `verge/icons`（C1 部分修） | `BackupService` 的 EXCLUDED 加 `icons`，或单列保留策略 | BUG-001 | `KNOWN-ISSUES` C1 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |
 
