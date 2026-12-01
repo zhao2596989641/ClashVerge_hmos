@@ -33,7 +33,9 @@
   界面不报错；只能靠关/开 TUN 恢复。比“设置不生效”严重得多。
 - 修复方向：TUN 弹窗保存时不要把 `tun` 段 PATCH 给 mihomo（或补 `enable: true` 保持当前态）；
   与 BUG-102 的置灰/只读方案一起做。
-- 状态：📋 未修（P0）｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
+- 修复：2026-12-01 `fix(bugfix)`。`patch_clash_config` 收到 `tun` 键一律剔除、不下发内核；
+  TUN 设置入口也按主人决定隐藏（见 BUG-102），双保险。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-012 内容变更不重载内核（`applyRuntime` 被路径去重挡住）
 
@@ -58,7 +60,7 @@
 | B2 | 日志四项设置无效 | `common/Logger.ets:57 configure()`；`AppBridge.ets:168` 调用 | ✅ 代码 / ❓ 真机 |
 | B5 | 订阅更新事件不发 | `profiles/ProfileScheduler.ets:104-114` 发 `verge://timer-updated` 等 | ✅ 代码 / ❓ 真机 |
 | B7 | 「编辑文件」点了没反应 | `AppBridge.ets:1841` `view_profile` 调 `openLocalPath()` | ✅ 代码 / ❓ 真机 |
-| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets:39-42` 已排除 core/runtime/logs/backups；`b96fe65` 起保留 `verge/icons/*` 用户图标、排除 `verge/icons/cache` | ✅ 代码 / ❓ 真机 |
+| C1 | 备份打包 core/runtime/logs | `core/BackupService.ets` 排除 core/runtime/logs/backups；2026-12-01 起图标目录改为 `filesDir/icons`，备份包含用户图标、排除 `icons/cache` | ✅ 代码 / ❓ 真机 |
 | C2 | 内核日志 page 看不到 | `AppBridge.ets:1417` `get_runtime_logs` 增加 `core.log` | ✅ 代码 / ❓ 真机 |
 | C3 | Windows 备份恢复假成功 | `core/BackupService.ets:178` 校验 `profiles.json`/`verge.json` | ✅ 代码 / ❓ 真机 |
 | C4 | `vpn-status.json` 双进程竞争 | 仍是读改写；影响低，未观察到真机问题 | 📋 未修（P3） |
@@ -121,7 +123,10 @@
 
 > 结论：9 项里**值得且能做的是 MTU**；DNS 模式/DNS 劫持可选但风险高；堆栈只建议留 Mips；
 > 其余 5 项是架构/系统 VPN 决定，做不了或不该开。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
+- **主人决定（2026-12-01）**：不做适配，**直接隐藏入口**——首页与设置页 TUN 卡片的设置齿轮不再显示，
+  `TunViewer` 在鸿蒙不挂载；同时 `patch_clash_config` 剔除 `tun` 段（BUG-115 守卫）。
+- 修复：2026-12-01 `fix(bugfix)`，见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §1。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-103 外部控制器（含 CORS 子弹窗）整块无效
 
@@ -166,7 +171,16 @@
 - 生效方式：保存后强制重载内核（控制器端口/密钥只在 `hub.Parse` 时生效），并重建 WS 连接。
 - CORS 最简单：`overrides()` 不再无条件强制，用户设过就用用户的；`restart_core` 后生效。
 - 风险：改密钥/端口瞬间前端 REST/WS 会 401/断连，需要重连与重试；改端口还要防冲突（已有 PortProbe）。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
+- **主人决定（2026-12-01）**：启用开关**隐藏**（不置灰）；地址/密钥/CORS 做真适配。
+- 修复：2026-12-01 `fix(bugfix)`：
+  - 新增 `core/ControllerInfo.ets` 作为运行时唯一真源；`verge.json` 新增
+    `external_controller_port` / `external_controller_secret`；所有 REST/WS/托盘进程改读它；
+  - `patch_clash_config` 拦截 `external-controller` / `secret`：校验回环地址 + 端口探测 →
+    落盘 → 重载内核 → `/version` 自检（20 s）→ 失败自动回滚并报错；
+  - CORS 改用用户配置，但自动追加页面 origin（避免用户改白名单把应用自己拦掉）；
+  - `get_verge_config` 脱敏密钥；`controller-viewer` 隐藏启用开关。
+  - 详见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §2（**待主对话复核**）。
+- 状态：✅ 代码 / ❓ 真机 + 待主对话复核 ｜ Owner：bugfix
 
 ### BUG-104 托盘图标：设置里 3 个「自定义图片」入口全部无效（不是 Windows 变色图标）
 
@@ -194,7 +208,11 @@
   1. **实现自定义图片**：读 `verge/icons/common.*` / `tun.*`，启动和 TUN 状态变化时调
      `updateStatusBarIcon`；`sysproxy_tray_icon` 因鸿蒙无系统代理，改为「代理模式」状态图或置灰；
   2. **只保留状态换图**（不开放自定义图）：内置两套图，TUN 开/关切换，设置项隐藏。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人询问方案，待拍板
+- **主人决定（2026-12-01）**：两项都做；非 TUN 状态保持现状（默认白/黑填充图）。
+- 修复：2026-12-01 `fix(bugfix)`：`TrayIcon.refresh(tunOn)` 在启动/TUN 开关/校准/改设置后刷新；
+  TUN 关 = 常规自定义图（未设则默认白/黑），TUN 开 = TUN 自定义图（未设则退回常规）。
+  详见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §3。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-116 「优先使用系统标题栏」被误判为不支持（实际可支持）
 
@@ -220,7 +238,11 @@
      `window.__cgDecorated` 告知，或用 `plugin:window|is_decorated` 真实返回）。
 - 风险 ❓：运行时切换 decor 可见性可能导致 WebView 重排/闪烁，必须真机验证；`setWindowDecorHeight`
   在显示标题栏时的合适值也要试。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人确认可支持，待排期
+- 修复：2026-12-01 `fix(bugfix)`：新增 `common/WindowChrome.ets`；`verge.json` 增加
+  `prefer_system_titlebar`（默认 false）；`EntryAbility` 启动应用、`patch_verge_config` 即时切换；
+  shim 去掉置灰并按模式注入/撤销 150 px 避让；`layout-viewer` 改读该键。
+  详见 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §4。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-105 自定义托盘图标文件名约定不一致，预览必 404
 
@@ -228,7 +250,9 @@
   后端 `IconService.copyIcon()` 写 `verge/icons/${name}_${currentT}.${ext}`（下划线、`verge/icons`）。
 - 影响：即使 BUG-104 实现了托盘图标，选完图预览仍是 404 裂图——**命名和目录两处都不一致**。
 - 建议：统一命名与目录（建议后端返回实际路径，前端直接用返回值；或两端都改成 `verge/icons/name-updateTime.png`）。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 依赖：BUG-104
+- 修复：2026-12-01 `fix(bugfix)`：按上游约定统一为 `filesDir/icons/<name>-<current_t>.<ext>`（连字符），
+  `IconService` 写入/清理与托盘读取都用同一套；兼容旧 `verge/icons/<name>_*`。备份同步包含 `filesDir/icons`。
+- 状态：✅ 代码 / ❓ 真机 ｜ Owner：bugfix
 
 ### BUG-106 代理提供者面板永久不渲染
 

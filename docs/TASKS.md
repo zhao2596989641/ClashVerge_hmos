@@ -25,11 +25,12 @@
 | BUG-012 | P0 | ✅ 已完成 | bugfix | 内容变更不重载内核：`applyRuntime` 走 `applyConfig`，配置路径不变被去重 | 切订阅/改增强/自动更新后 `reload.json` 的 `seq` 变化，内核载入新内容 | BUG-001 | `KNOWN-ISSUES` BUG-012 · `b96fe65` |
 | BUG-013 | P1 | ✅ 已完成 | bugfix | 坏 `profiles.json` / `verge.json` 可能被空库或默认值覆盖 | 损坏且无 `.bak` 时拒绝写盘并向前端报错；恢复备份后解除 | BUG-001 | `KNOWN-ISSUES` BUG-113 · `b96fe65` |
 | BUG-014 | P1 | ✅ 已完成 | bugfix | `unfixed_proxy` 静默失败，且回放逻辑会把旧选择重新固定 | `mustCall` + 成功后清 `selected-nodes.json` 对应组 | BUG-001 | `KNOWN-ISSUES` BUG-110 · `b96fe65` |
-| BUG-015 | P0 | ⛔ 待拍板 | bugfix | TUN 弹窗：保存会拆掉正在运行的 TUN；9 项全部无效 | 保存不再 PATCH tun 段；弹窗按主人方案改只读/可配 | 主人拍板 | `KNOWN-ISSUES` BUG-102 / BUG-115 |
-| BUG-016 | P1 | ⛔ 待拍板 | bugfix | 外部控制器（启用/地址/密钥/CORS）整块无效 | 按主人方案：置灰只读 或 做成真配置（含密钥同步） | 主人拍板 | `KNOWN-ISSUES` BUG-103 |
-| BUG-017 | P1 | ⛔ 待拍板 | bugfix | 托盘图标 3 个自定义入口无效 | 按主人方案：实现自定义图标/状态换图，或隐藏入口 | 主人拍板 | `KNOWN-ISSUES` BUG-104 / BUG-105 |
+| BUG-015 | P0 | ✅ 已完成 | bugfix | TUN 弹窗：保存会拆掉正在运行的 TUN；9 项全部无效 | 入口隐藏（主人决定）+ `tun` patch 剔除 | — | `KNOWN-ISSUES` BUG-102 / BUG-115 |
+| BUG-016 | P1 | ✅ 已完成（待复核） | bugfix | 外部控制器（启用/地址/密钥/CORS）整块无效 | 开关隐藏；地址/密钥/CORS 真配置 + 自检回滚 | 主对话复核 | `KNOWN-ISSUES` BUG-103 · HANDOFF §2 |
+| BUG-017 | P1 | ✅ 已完成 | bugfix | 托盘图标自定义入口无效 | 自定义图 + TUN 状态图；命名/目录对齐上游 | — | `KNOWN-ISSUES` BUG-104 / BUG-105 |
 | BUG-018 | P2 | 📋 待办 | bugfix | `save_profile_file` 恒 valid，非法 YAML 照收 | 非法内容返回 `invalid` 并保留原文件 | BUG-015/016 之后 | `KNOWN-ISSUES` BUG-101 |
-| BUG-019 | P1 | ⛔ 待拍板 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 开关能真实切换：打开=显示系统标题栏不避让；关闭=现状 | 主人确认方案 | `KNOWN-ISSUES` BUG-116 |
+| REV-001 | P1 | 📋 待办 | main | 复核本轮四项适配（重点：外部控制器真配置） | 按 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §7 逐条给结论 | 主人转交 | HAP 76,047,426 B（2026-12-01 21:57） |
+| BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |
 
@@ -49,6 +50,8 @@
 | 2026-12-01 | 自动检查更新与设置页「检查更新」保持现状，不改 | `KNOWN-ISSUES` BUG-107 关闭 |
 | 2026-12-01 | TUN 弹窗 / 外部控制器 / 托盘图标三项先汇报，等主人拍板再动 | `BUG-015/016/017` |
 | 2026-12-01 | 「优先使用系统标题栏」确认可支持（当前实现为关闭态），列 `BUG-019` 待排期 | `BUG-019` |
+| 2026-12-01 | TUN 设置弹窗不做适配、直接隐藏入口；外部控制器开关隐藏、其余做真配置；托盘图标两项都做；标题栏一起做 | `BUG-015/016/017/019` |
+| 2026-12-01 | 本轮做完后再推送；远端保留 `2ee7d77` 作为回档点 | `REV-001` |
 | 2026-12-01 | 本轮修复（`b96fe65`）允许推送 GitHub + GitCode | `DOC-002` 追加 |
 
 ## 已完成（本阶段之前）

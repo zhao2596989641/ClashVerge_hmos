@@ -153,3 +153,25 @@
 - 验证：以上均为源码与 SDK d.ts 静态核实，无真机验证。
 - 未做 / 阻塞：等主人对 TUN 弹窗形态、控制器、托盘图标、标题栏排期拍板。
 - 交接：下一轮优先修 `BUG-115`（保存拆 TUN 的 P0），然后按拍板结果做 015/016/017/019。
+
+## 2026-12-01 21:57 · 四项适配：TUN 入口隐藏 / 外部控制器真配置 / 托盘图标 / 系统标题栏
+
+- 目标：按主人 2026-12-01 拍板做四项适配（TUN 不做适配只隐藏；控制器开关隐藏其余做真配置；
+  托盘图标自定义 + TUN 状态图；标题栏一起做）。
+- 改动（详见 `docs/HANDOFF-2026-12-01-ADAPTATIONS.md`）：
+  - TUN：`proxy-control-switches.tsx` 在 `IS_OHOS` 下不渲染设置齿轮、不挂载 `TunViewer`；
+    `patch_clash_config` 剔除 `tun` 段（修 BUG-115「保存拆 TUN」P0）。
+  - 控制器：新增 `core/ControllerInfo.ets`；`verge.json` 加 `external_controller_port/secret`；
+    REST/WS/托盘进程全部改读真源；保存时校验回环地址 + 端口探测 + 重载 + `/version` 自检(20s) +
+    失败回滚；CORS 用用户配置并自动追加页面 origin；`get_verge_config` 脱敏密钥；
+    `controller-viewer.tsx` 隐藏启用开关。
+  - 托盘图标：`TrayIcon.refresh(tunOn)` + 自定义图解析；`IconService` 改 `filesDir/icons` +
+    连字符命名；`BackupService` 备份/恢复 icons（排除 cache）；启动/TUN/校准/改设置后刷新。
+  - 标题栏：新增 `common/WindowChrome.ets`；`verge.prefer_system_titlebar`（默认 false）；
+    `EntryAbility` 启动应用、`patch_verge_config` 即时切换；shim 去掉置灰 + 条件避让；
+    `layout-viewer.tsx` 改读该键。
+- 验证：`build-web.sh` ✅（275 文件）；HAP 编译 ✅ `76,047,426 B`（2026-12-01 21:57，md5 3ed4bdd6…）；
+  HAP 内确认含 `__cgTitlebarMode` / `external controller updated` / `icon refreshed` / `titlebar mode`；
+  前端 `tsc -p . --noEmit` 对本轮改动的文件无新增错误（tsrs 无本平台二进制）；**真机 ❓**。
+- 未做 / 阻塞：真机验证（主人）；外部控制器方案待主对话复核（REV-001）。
+- 交接：先读 `docs/HANDOFF-2026-12-01-ADAPTATIONS.md`，重点 §2 与 §7。

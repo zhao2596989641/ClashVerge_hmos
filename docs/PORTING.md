@@ -22,7 +22,7 @@
 | `src/ohos/shim.ts` | 鸿蒙 Tauri 兼容层：接管 `__TAURI_INTERNALS__.invoke`、event 插件、Channel 帧、`convertFileSrc`、console 转发、能力置灰 CSS、标题栏避让 |
 | `src/services/pending-selection.ts` | 切节点的乐观上屏缓存（8 s TTL），避免内核忙时 UI 卡住 |
 
-### 2.2 修改文件（24 个）
+### 2.2 修改文件（27 个）
 
 | # | 文件 | 改动 |
 |---|---|---|
@@ -49,8 +49,11 @@
 | 21 | `src/locales/{en,zh}/home.json` | 「检查更新」文案 |
 | 22 | `src/components/profile/profile-item.tsx` | `IS_OHOS`：「扩展脚本」入口保留，点击提示暂不支持（无 JS 引擎） |
 | 23 | `src/components/profile/profile-more.tsx` | `IS_OHOS`：全局 Script 卡片入口保留，点击提示暂不支持 |
+| 24 | `src/components/shared/proxy-control-switches.tsx` | `IS_OHOS`：隐藏 TUN 设置齿轮、不挂载 `TunViewer`；设置齿轮仅在提供 onClick 时渲染 |
+| 25 | `src/components/setting/mods/controller-viewer.tsx` | `IS_OHOS`：隐藏「启用外部控制器」开关；地址/密钥改为真配置（后端拦截保存） |
+| 26 | `src/components/setting/mods/layout-viewer.tsx` | 「优先使用系统标题栏」改读写 `verge.prefer_system_titlebar`（不再用 Tauri decorations） |
 
-> 注：上表 23 行，第 21 行含 `en` / `zh` 两份 `home.json`，合计 **24 个文件**。
+> 注：上表 26 行，第 21 行含 `en` / `zh` 两份 `home.json`，合计 **27 个文件**。
 > `clash-info-card.tsx`、`pages/profiles.tsx` 已与上游 `b3da333b` 一致，不再列入。
 
 ### 2.3 前端根配置
@@ -131,7 +134,7 @@
 
 ### 6.2 试跑结论（2026-11-26，上游 `dev` = `1dba31c6`，领先 65 个提交）
 
-把本项目的 24 文件前端补丁套到上游最新：
+把本项目的 27 文件前端补丁套到上游最新：
 
 - **21 个文件干净应用**；
 - **3 个冲突**，需要手工合并：
@@ -154,7 +157,7 @@
 ### 6.4 同步步骤建议
 
 1. 在独立分支上操作，先只替换 `webapp/src`，保留 `src/ohos/` 与 `pending-selection.ts`；
-2. 逐个应用 24 个修改文件，优先处理 §6.2 的三个冲突；
+2. 逐个应用 27 个修改文件，优先处理 §6.2 的三个冲突；
 3. `npm --prefix webapp install tldts@7.5.5`（若跟进连接规则功能）；
 4. 重新构建前端 + HAP，真机验证 8 个页面、代理页、TUN；
 5. 把结果写回本文与 `NOTICE.md` 的基线信息。

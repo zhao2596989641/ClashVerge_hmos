@@ -26,6 +26,7 @@ Clash Verge Rev 的 HarmonyOS 移植工程的**协作文档层**。技术文档�
 | [ENV.md](ENV.md) | 本机构建环境、三条构建命令、git 与推送（含 GitHub 代理通道）、环境坑 |
 | [LESSONS.md](LESSONS.md) | 踩过的坑与查证过的平台/内核语义（改代码前必看） |
 | [UPSTREAM.md](UPSTREAM.md) | 上游基线、补丁清单、冲突、跟进决策 |
+| [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) | 2026-12-01 四项适配（TUN 入口隐藏 / 外部控制器 / 托盘图标 / 标题栏）的实施说明与评审重点 |
 | [journal/](journal/) | 逐轮工作日志，按对话分流，只追加 |
 
 ## 技术文档（公开，随仓库发布）
@@ -53,6 +54,7 @@ docs/
 ├── ENV.md             ← 环境与推送（环境变了才改）
 ├── LESSONS.md         ← 经验库（有新坑就追加）
 ├── UPSTREAM.md        ← 上游跟进手册
+├── HANDOFF-2026-12-01-ADAPTATIONS.md  ← 本轮四项适配交接（含评审重点）
 ├── journal/           ← 逐轮日志（只追加，不修改历史）
 │   ├── README.md      ← 日志格式与规矩
 │   ├── main.md        ← 主对话（协调、评审、跨界修改）
