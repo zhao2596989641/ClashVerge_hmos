@@ -200,11 +200,16 @@ git push "ssh://git@ssh.github.com:443/${REPO_PATH}" main
 ### 5.4 推送后必须活查
 
 ```bash
-git ls-remote origin refs/heads/main
+REPO_PATH=$(git remote get-url origin | sed -E 's#^git@github.com:##; s#\.git$##')
+git ls-remote "ssh://git@ssh.github.com:443/${REPO_PATH}" refs/heads/main
 git ls-remote gitcode refs/heads/main
 ```
 
 两个结果都必须等于本地 `git rev-parse HEAD`。**不能只看本地 `git log` / 本地 remote-tracking 分支。**
+
+> 注意：用 `ssh://...` 完整 URL 推送时，git **不会**更新本地 `refs/remotes/origin/main`，
+> `git status` 可能仍显示 `ahead N`。推送并活查后，补一条
+> `git update-ref refs/remotes/origin/main "$(git rev-parse HEAD)"`，或跑一次 `git fetch origin`。
 
 ## 6. 本机环境坑（都是踩过的）
 
