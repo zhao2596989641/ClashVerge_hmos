@@ -147,7 +147,7 @@ sh scripts/build-hap.sh
 
 ## 与上游的关系
 
-- 前端：`codes/ClashVerge_OHOS/webapp` 是 Clash Verge Rev 的 vendored 副本，**修改了 27 个 `src` 文件**，
+- 前端：`codes/ClashVerge_OHOS/webapp` 是 Clash Verge Rev 的 vendored 副本，**修改了 31 个 `src` 文件**，
   并调整了 `vite.config.mts` 与 `package.json`。完整清单与修改原因见 [docs/PORTING.md](docs/PORTING.md)。
 - 内核：`core/mihomo-1.19.34` 为 mihomo v1.19.34 源码；本项目只新增了 `bridge/`（C ABI + 子进程入口），
   mihomo 本体未改动。

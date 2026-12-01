@@ -191,7 +191,9 @@
         },
         "notifications": {
           "latestVersion": "Currently on the Latest Version",
-          "versionCopied": "Version copied to clipboard"
+          "versionCopied": "Version copied to clipboard",
+          "logsExported": "Log bundle exported",
+          "logsExportFailed": "Failed to export logs: {{error}}"
         },
         "fields": {
           "backupSetting": "Backup Setting",
@@ -204,7 +206,8 @@
           "liteModeSettings": "LightWeight Mode Settings",
           "exit": "Exit",
           "exportDiagnostics": "Export Diagnostic Info",
-          "vergeVersion": "Verge Version"
+          "vergeVersion": "Verge Version",
+          "exportLogs": "Export logs"
         }
       },
       "theme": {

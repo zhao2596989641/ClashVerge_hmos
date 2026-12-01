@@ -702,6 +702,7 @@ export interface TranslationResources {
               checkUpdates: string
               exit: string
               exportDiagnostics: string
+              exportLogs: string
               liteModeSettings: string
               openConfDir: string
               openCoreDir: string
@@ -712,6 +713,8 @@ export interface TranslationResources {
             }
             notifications: {
               latestVersion: string
+              logsExportFailed: string
+              logsExported: string
               versionCopied: string
             }
             title: string

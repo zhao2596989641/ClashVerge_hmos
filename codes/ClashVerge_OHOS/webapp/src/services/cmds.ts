@@ -352,6 +352,11 @@ export async function exportDiagnosticInfo() {
   return commands.exportDiagnosticInfo()
 }
 
+/** 一键导出日志包：返回保存到的 URI；用户取消返回 null */
+export async function exportLogs() {
+  return commands.exportLogs()
+}
+
 export async function getSystemInfo() {
   return commands.getSystemInfo()
 }

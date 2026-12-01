@@ -33,6 +33,7 @@ import { PortProbe } from '../core/PortProbe';
 import { WebDavService } from '../core/WebDavService';
 import { DnsConfig } from '../core/DnsConfig';
 import { Diagnostic } from '../core/Diagnostic';
+import { LogExporter } from '../core/LogExporter';
 import { GeoUpdater } from '../core/GeoUpdater';
 import { HttpClient } from '../core/HttpClient';
 import { IconService } from '../core/IconService';
@@ -2630,6 +2631,17 @@ export class AppBridge {
     bridge.register('export_diagnostic_info', async (): Promise<Object | null> => {
       await Diagnostic.exportToClipboard();
       return null;
+    });
+
+    // 一键导出日志包（本移植新增）：打包脱敏日志 + 诊断 + 控制文件，经系统保存选择器
+    // 落到用户可见位置（Download 等）。返回保存到的 URI；用户取消返回 null。
+    bridge.register('export_logs', async (): Promise<Object | null> => {
+      const ctx = AppBridge.context;
+      if (ctx === null) {
+        throw new Error('no ability context');
+      }
+      const saved = await LogExporter.export(ctx);
+      return saved.length > 0 ? saved : null;
     });
   }
 

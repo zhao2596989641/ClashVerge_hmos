@@ -1,4 +1,4 @@
-import { ContentCopyRounded } from '@mui/icons-material'
+import { ContentCopyRounded, FolderZipRounded } from '@mui/icons-material'
 import { Typography } from '@mui/material'
 import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,6 +8,7 @@ import { updateLastCheckTime } from '@/hooks/use-update'
 import {
   exitApp,
   exportDiagnosticInfo,
+  exportLogs,
   openAppDir,
   openCoreDir,
   openDevTools,
@@ -68,6 +69,25 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
       errorNotice: false,
     })
     showNotice.success('shared.feedback.notifications.common.copySuccess', 1000)
+  }, [])
+
+  // 一键导出日志包：应用沙箱日志普通文件管理器读不到，所以打成 zip 走系统保存选择器
+  const onExportLogs = useCallback(async () => {
+    try {
+      const result = await mutate(() => exportLogs(), {
+        id: 'export-logs',
+        errorNotice: false,
+      })
+      // 用户在系统保存对话框点「取消」时返回 null：不弹成功提示
+      if (result.ok && result.value) {
+        showNotice.success(
+          'settings.components.verge.advanced.notifications.logsExported',
+          3000,
+        )
+      }
+    } catch (err) {
+      showNotice.error('settings.components.verge.advanced.notifications.logsExportFailed', err)
+    }
   }, [])
 
   const copyVersion = useCallback(() => {
@@ -183,6 +203,18 @@ const SettingVergeAdvanced = ({ onError: _ }: Props) => {
           <TooltipIcon
             icon={ContentCopyRounded}
             onClick={onExportDiagnosticInfo}
+          />
+        }
+      ></SettingItem>
+
+      <SettingItem
+        data-setting-target="settings.components.verge.advanced.fields.exportLogs"
+        label={t('settings.components.verge.advanced.fields.exportLogs')}
+        extra={
+          <TooltipIcon
+            icon={FolderZipRounded}
+            onClick={onExportLogs}
+            title={t('settings.components.verge.advanced.fields.exportLogs')}
           />
         }
       ></SettingItem>

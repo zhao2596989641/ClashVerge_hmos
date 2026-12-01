@@ -8,6 +8,8 @@ export const commands = {
   /**  获取应用的运行时间（毫秒） */
   getAppUptime: () => __TAURI_INVOKE<number>('get_app_uptime'),
   exportDiagnosticInfo: () => __TAURI_INVOKE<null>('export_diagnostic_info'),
+  /** 一键导出日志包（本移植新增）：返回保存到的 URI，用户取消返回 null */
+  exportLogs: () => __TAURI_INVOKE<string | null>('export_logs'),
   probeListener: (request: ListenerProbe) =>
     __TAURI_INVOKE<ListenerProbeOutcome>('probe_listener', { request }),
   saveProxyPorts: (settings: ProxyPortSettings) =>
