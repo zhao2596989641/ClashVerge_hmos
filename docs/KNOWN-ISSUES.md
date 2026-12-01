@@ -180,7 +180,7 @@
 | `change_clash_core` | 内核设置切换内核 | 否：列表项 `disabled={IS_OHOS}` | 无影响 | 保持 noop |
 | `invoke_uwp_tool` | 设置页 UWP 工具 | 否：`{isWIN && ...}` | 无影响 | 保持 noop |
 | `open_devtools` | 开发者工具 | 否：无 UI 调用点；shim `HIDDEN_HINTS` 也匹配 `openDevTools` | 无影响 | 保持 noop |
-| `take_service_*_notice` / `take_discarded_keys_notice` | 通知事件回调 | 否：ArkTS 只发 4 个 `verge://` 事件，不发 `service_core::*` / `enhance::discarded_keys` | 无影响 | 保持 noop |
+| `take_service_*_notice` / `take_discarded_keys_notice` | 通知事件回调 | 否：ArkTS 侧没有发送 `service_core::*` / `enhance::discarded_keys` 事件的代码路径（前端只会在收到事件后才调这些命令） | 无影响 | 保持 noop |
 | `get_pending_failures` | 启动快照读取 | **是**（`store-reads.ts:50`） | 仅 warning | 注册返回 `[]` |
 
 > 审计方法教训：只搜 `register('xxx'` 会把 `installNoops` 数组误判成「未注册」。
