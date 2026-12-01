@@ -19,7 +19,7 @@
   - 新增鸿蒙 Tauri 兼容层 `src/ohos/shim.ts` 与乐观选择缓存 `src/services/pending-selection.ts`
   - 修改 31 个 `src` 文件（托盘/设置/首页/代理页/订阅服务等），完整清单见
     [docs/PORTING.md](docs/PORTING.md)
-  - TUN 状态托盘图标 `tray_tun_green.png` 为本项目按官方配色自制（渐变 #AED123→#10BB53），
+  - TUN 状态托盘图标 `tray_tun_gradient.png` 为本项目自制（品牌色渐变 #F080C2→#9882FA），
     非直接复制上游素材
   - 调整 `vite.config.mts`（本地静态服务、`IS_OHOS`、样式降级）与 `package.json`（本地 vendor 依赖）
   - 新增本地 vendor 的 `tauri-plugin-mihomo-api`（内容与上游插件 0.7.1 一致）

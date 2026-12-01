@@ -198,14 +198,14 @@ export class TrayIcon {
       const customIcons: statusBarManager.StatusBarIcon = { white: pixel, black: pixel };
       return customIcons;
     }
-    // TUN 开启且用户没设 TUN 自定义图：用内置的**绿色渐变填充 logo**（主人 2026-12-01 定的样式）。
-    // 渐变方向：上 #AED123 → 下 #10BB53（与官方 TUN 图标的绿色系一致）；
+    // TUN 开启且用户没设 TUN 自定义图：用内置的**品牌色渐变填充 logo**（主人 2026-12-01 定的样式）。
+    // 渐变方向：上 #F080C2（粉）→ 下 #9882FA（紫），取品牌紫粉色调；
     // 预渲染成一张 PNG，白/黑两个槽位共用（彩色图不随壁纸深浅反色）。
     // TUN 关闭时仍用原来的默认白/黑图（保持原状）。
     if (tunOn) {
       try {
-        const tunWhite = await this.loadIcon('icons/tray_tun_green.png');
-        const tunBlack = await this.loadIcon('icons/tray_tun_green.png');
+        const tunWhite = await this.loadIcon('icons/tray_tun_gradient.png');
+        const tunBlack = await this.loadIcon('icons/tray_tun_gradient.png');
         const tunIcons: statusBarManager.StatusBarIcon = { white: tunWhite, black: tunBlack };
         return tunIcons;
       } catch (e) {

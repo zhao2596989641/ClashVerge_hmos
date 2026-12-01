@@ -253,3 +253,15 @@
 - NOTICE 同步：不再内置上游图标素材，改为「按官方配色自制的渐变图」。
 - 验证：HAP 编译 ✅ `76,084,098 B`（2026-12-01 23:18，md5 5c3935b5…）；
   包内 icons 只剩 `tray_white/tray_black/tray_tun_green`；**真机 ❓**。
+
+## 2026-12-01 23:24 · 窗口位置改百分比 + TUN 图标换品牌色渐变
+
+- 窗口位置：主人要求再往上一点，且**按百分比**算（以后换大屏也要居中）。
+  `EntryAbility.centerWindowIfFloating` 改为比例模型：
+  `y = (screenH - 窗高) * WINDOW_TOP_RATIO`，`WINDOW_TOP_RATIO = 0.47`（比正居中略偏上），
+  再按可用高度夹住防止压 Dock。2080 屏 / 1394 窗高下从 343 → 322；换屏/改 DPI/改窗高都按比例走。
+- TUN 图标：绿色渐变（#AED123→#10BB53）主人觉得不协调，换成品牌色渐变
+  **上 #F080C2（粉）→ 下 #9882FA（紫）**，预渲染为 `tray_tun_gradient.png`（64×64，
+  按 logo 非透明包围盒逐行插值），白/黑槽位共用；删除 `tray_tun_green.png`。NOTICE 同步。
+- 验证：HAP 编译 ✅ `76,083,946 B`（2026-12-01 23:24，md5 95434570…）；
+  包内 icons 为 `tray_white/tray_black/tray_tun_gradient`；**真机 ❓**。
