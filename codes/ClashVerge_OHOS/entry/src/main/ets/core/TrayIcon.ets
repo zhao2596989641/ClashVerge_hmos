@@ -198,29 +198,21 @@ export class TrayIcon {
       const customIcons: statusBarManager.StatusBarIcon = { white: pixel, black: pixel };
       return customIcons;
     }
-    // TUN 开启且用户没设 TUN 自定义图：用内置的 TUN 状态图（主人 2026-12-01 反馈“开 TUN 不变色”）。
-    // 这套图来自上游 Clash Verge Rev（GPL-3.0，非 macOS 的彩色状态图标），
-    // 白色版给深色壁纸、黑色版给浅色壁纸；TUN 关闭时仍用原来的默认白/黑图（保持原状）。
+    // TUN 开启且用户没设 TUN 自定义图：用内置的**绿色渐变填充 logo**（主人 2026-12-01 定的样式）。
+    // 渐变方向：上 #AED123 → 下 #10BB53（与官方 TUN 图标的绿色系一致）；
+    // 预渲染成一张 PNG，白/黑两个槽位共用（彩色图不随壁纸深浅反色）。
+    // TUN 关闭时仍用原来的默认白/黑图（保持原状）。
     if (tunOn) {
       try {
-        const tunWhite = await this.loadIcon('icons/tray_tun_white.png');
-        const tunBlack = await this.loadIcon('icons/tray_tun_black.png');
+        const tunWhite = await this.loadIcon('icons/tray_tun_green.png');
+        const tunBlack = await this.loadIcon('icons/tray_tun_green.png');
         const tunIcons: statusBarManager.StatusBarIcon = { white: tunWhite, black: tunBlack };
         return tunIcons;
       } catch (e) {
         Log.w('Tray', `load builtin tun icon failed: ${Log.err(e as Object)}`);
       }
     }
-    // TUN 关闭的默认图：绿色填充的 logo（主人 2026-12-01 要求）。
-    // 绿色取自官方 TUN 图标的圆圈 #15BC51，两套槽位用同一颜色，深浅壁纸都不难看。
-    try {
-      const greenWhite = await this.loadIcon('icons/tray_green.png');
-      const greenBlack = await this.loadIcon('icons/tray_green.png');
-      const greenIcons: statusBarManager.StatusBarIcon = { white: greenWhite, black: greenBlack };
-      return greenIcons;
-    } catch (e) {
-      Log.w('Tray', `load green tray icon failed: ${Log.err(e as Object)}`);
-    }
+    // TUN 关闭：保持原来的默认白/黑 logo 图（主人 2026-12-01 确认）
     const white = await this.loadIcon('icons/tray_white.png');
     const black = await this.loadIcon('icons/tray_black.png');
     const icons: statusBarManager.StatusBarIcon = { white: white, black: black };

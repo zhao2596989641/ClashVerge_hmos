@@ -36,9 +36,9 @@
 - 修复：2026-12-01 `fix(bugfix)`。`patch_clash_config` 收到 `tun` 键一律剔除、不下发内核；
   TUN 设置入口也按主人决定隐藏（见 BUG-102），双保险。
 - **真机反馈修复（2026-12-01 晚）**：开启 TUN 图标不变。原因：只在用户设置了「TUN 托盘图标」
-  时才换图，没设置就保持默认。现按上游语义补内置状态图：TUN 开 → 用包内
-  `icons/tray_tun_white.png` / `tray_tun_black.png`（取自上游 `tray-icon-tun.ico`，白/黑两版），
-  TUN 关 → 仍用原来的默认白/黑图（保持原状）。
+  时才换图，没设置就保持默认。现补内置状态图；主人二次确认样式为：
+  TUN 关 → 保持原默认白/黑 logo；TUN 开 → **绿色渐变填充的 logo**（上 #AED123、下 #10BB53，
+  逐行插值预渲染为 `icons/tray_tun_green.png`，白/黑槽位共用）。
 - 状态：✅ 代码（真机复测待验）｜ Owner：bugfix
 
 ### BUG-012 内容变更不重载内核（`applyRuntime` 被路径去重挡住）
