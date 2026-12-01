@@ -10,7 +10,7 @@
 | ID | 优先级 | 状态 | Owner | 任务 | 验收标准 | 依赖 | 关联 |
 |---|---|---|---|---|---|---|---|
 | DOC-001 | P0 | ✅ 已完成 | main | 建立文档骨架：README / STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal | 9 个文件齐全；新对话只读文档能接手；无敏感信息；单独提交并推送 | — | `9f8450e` |
-| DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认 | — | `64b98e7` `bc6fddb` `5fabf0c` |
+| DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 推送后两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认（后续文档提交已推进） | — | `64b98e7` `bc6fddb` `5fabf0c` |
 | DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（24 个文件；23 行，第 21 行含 en/zh 两份） | DOC-001 | `9f8450e` |
 | BUG-001 | P0 | 🔧 进行中 | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 每项给出 `已修 / 部分修 / 未修 / 不适用` + 文件行号证据 + 对用户影响 | DOC-001 | — |
 | BUG-002 | P0 | ✅ 已完成（预核查） | bugfix | 核实 15 条「前端有调用、ArkTS 未注册」的命令是否构成用户可见死按钮 | 结论：15 条全部已注册（14 null noop + `get_pending_failures` 返回 `[]`），均被平台条件/无入口/事件不发挡住，无用户可见死按钮 | DOC-001 | — |
