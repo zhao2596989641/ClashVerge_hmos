@@ -21,6 +21,20 @@
   另外校验 uid 是否存在、索引损坏时返回 `invalid`。
 - 状态：✅ 代码 / ❓ 真机
 
+### BUG-115 保存 TUN 弹窗会把正在运行的 TUN 拆掉（P0 破坏性副作用）
+
+- 位置：`AppBridge.patch_clash_config` → `patchCoreConfig()`（`AppBridge.ets:1652`）；
+  mihomo `hub/route/configs.go` 的 `patchConfigs` / `tunSchema` / `ReCreateTun`。
+- 证据：TUN 弹窗保存时前端发 `{tun:{...}}`，对象里**没有 `enable` 字段**；mihomo 的
+  `tunSchema.Enable` 是非指针 `bool`，缺省 `false` → `pointerOrDefaultTun()` 得到 `Enable=false` →
+  `ReCreateTun()` 走 `closeTunListener()`，把正在跑的 TUN 监听器关掉，但子进程 `status.json`
+  仍写 `tun=true`，UI 继续显示“已连接”。
+- 影响：用户在 TUN 开启状态下点「保存」或「重置为默认值」→ 网络立即断（TUN 被拆），
+  界面不报错；只能靠关/开 TUN 恢复。比“设置不生效”严重得多。
+- 修复方向：TUN 弹窗保存时不要把 `tun` 段 PATCH 给 mihomo（或补 `enable: true` 保持当前态）；
+  与 BUG-102 的置灰/只读方案一起做。
+- 状态：📋 未修（P0）｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
+
 ### BUG-012 内容变更不重载内核（`applyRuntime` 被路径去重挡住）
 
 - 位置：`AppBridge.applyRuntime()`、`CoreHost.applyConfig()`、`RuntimeConfig.write()`。
@@ -62,41 +76,90 @@
   做不到就至少做括号/缩进级别的快速检查，并把错误回给前端。
 - 状态：📋 未修 ｜ Owner：bugfix
 
-### BUG-102 TUN 弹窗 5 个字段可编辑，但后端写死
+### BUG-102 TUN 弹窗（设置 → 虚拟网卡模式）整页无效，且保存有破坏性副作用
 
-- 位置：`webapp/src/components/setting/mods/tun-viewer.tsx`（stack / mtu / auto-route /
-  auto-detect-interface / dns-hijack 均可编辑）；后端 `RuntimeConfig.overrides()` 与
-  `core/mihomo-1.19.34/bridge/main.go:342 mergeTun()` 强制 mips / 1400 / auto-route=false。
-- 证据：UI 默认 MTU 1500，后端固定 1400；用户改完保存成功，实际不生效。
-- 影响：用户以为改了 MTU/栈，实际没有；排障时会被误导。
-- 建议：按主人「平台给不了就置灰」的规矩，把这 5 项在 OHOS 上置灰并标注
-  「鸿蒙固定 mips / MTU 1400」；不要留可编辑的假开关。
-- 状态：📋 未修 ｜ Owner：bugfix
+> 2026-12-01 晚复核实锤。主人问的「第一个弹窗」就是它。
+> 入口：首页/设置页 TUN 卡片的 info 图标（`components/shared/proxy-control-switches.tsx:201`）。
 
-### BUG-103 外部控制器整块可编辑，但被强制写死
+- 位置：`webapp/src/components/setting/mods/tun-viewer.tsx`（9 个可编辑项：stack / dns-mode /
+  device / auto-route / strict-route / auto-detect-interface / dns-hijack / mtu / route-exclude-address，
+  linux 下还多一个 auto-redirect，但本机 `getSystem()` 返回 `unknown` 所以不显示）。
+- **为什么全部无效**：`RuntimeConfig.overrides()` 在 `tun` 段**整个重建对象**（只留
+  `enable / stack / mtu / auto-route / auto-detect-interface / dns-hijack`），
+  用户改的 `device` / `dns-mode` / `strict-route` / `route-exclude-address` / `auto-redirect` 被整段丢弃；
+  剩下 6 项被写死成 `mips / 1400 / false / false / any:53`。起 TUN 时 `bridge/main.go` 的
+  `mergeTun()` 再强制一遍。
+- **破坏性副作用（P0）**：保存时 `patch_clash_config` 会把 `{tun:{...}}` 原样 PATCH 给 mihomo
+  （`AppBridge.patchCoreConfig`）。这个 tun 对象**没有 `enable` 字段**，而 mihomo
+  `hub/route/configs.go` 的 `tunSchema.Enable` 是**非指针 bool**，缺省即 `false` →
+  `ReCreateTun()` 判定 `Enable=false` → `closeTunListener()` 关闭正在运行的 TUN。
+  表现：TUN 明明显示已连接，实际流量全断（“连上但没网”），直到下次开关 TUN。
+- **平台能力核查（不是“鸿蒙没有 API”）**：
+  - MTU 由 VpnExtension 的 `VpnConfig.mtu` 决定，可以随配置改；stack 也能传。
+  - 但实际只有 `mips` 可用：`gvisor` / `mixed` 需要内核带 `with_gvisor` 构建标签（`build-core.sh` 没编）；
+    `system` 栈要 `auto-route=true` 自己管路由，而路由已由系统 VPN 配好、必须关掉。
+  - `device` / `dns-mode` / `strict-route` / `route-exclude-address` 技术上是透传项，不存在平台限制。
+- 建议（等主人拍板）：
+  1. **必须修**：保存 TUN 弹窗不得 PATCH `/configs` 的 tun 段（或至少补 `enable` 保持当前状态）；
+  2. 推荐：整页改只读展示真实生效值 + 顶部说明「鸿蒙固定 mips / MTU 1400 / 路由由系统 VPN 托管」；
+  3. 若主人要「能调」：至少把 MTU 做成真配置（`Constants.TUN_MTU` / VpnConfig / mergeTun 三处同步，
+     改完必须真机验证大包），stack 仍建议锁死 mips。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
 
-- 位置：`webapp/src/components/setting/mods/controller-viewer.tsx`（启用开关 / 地址 / 密钥 / CORS）；
-  `entry/src/main/ets/profiles/RuntimeConfig.ets:149-151` 强制
-  `external-controller=127.0.0.1:9090` + 固定 secret + CORS。
-- 影响：用户改地址/密钥保存成功，实际无效；改密钥还可能让前端 REST/WS 短暂 401。
-- 建议：整块置灰并说明「鸿蒙只允许本机控制器，端口/密钥由应用管理」；或把真实值只读展示。
-- 状态：📋 未修 ｜ Owner：bugfix
+### BUG-103 外部控制器（含 CORS 子弹窗）整块无效
 
-### BUG-104 托盘图标相关开关全部无效
+> 2026-12-01 晚复核实锤。主人问的「第二张图」就是它。
+> 入口：设置 → Clash 设置 → 「外部控制器」行（`setting-clash.tsx:303`）；右侧齿轮是 CORS 弹窗。
 
-- 位置：`webapp/src/components/setting/mods/layout-viewer.tsx` 的
-  `commonTrayIcon` / `sysproxyTrayIcon` / `tunTrayIcon` 三个 Item（约 504 / 560 / 614 行）
-  写入 `common_tray_icon` / `sysproxy_tray_icon` / `tun_tray_icon`；
-  `enable_tray_icon` 开关（约 436-445 行）也没有后端读取；
-  `entry/src/main/ets/core/TrayIcon.ets:42-52` 永远加载包内 `icons/tray_white.png` / `tray_black.png`，
-  只读 `tray_event`，不读这些键。
-- 影响：用户点「浏览」选自定义托盘图标、开关托盘图标，保存成功，托盘毫无变化；
-  选完预览也是空的（见 BUG-105）。
-- 补充：`tray_icon`（单色/彩色）与 `enable_tray_speed` 两项在 `layout-viewer.tsx` 里是
-  `OS === 'macos'` 才渲染，鸿蒙看不到，不算 bug。
-- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么把这几个入口隐藏；
-  按主人规矩，先汇报再决定，不要留假开关。
-- 状态：📋 未修 ｜ Owner：bugfix
+- 位置：`webapp/src/components/setting/mods/controller-viewer.tsx`（启用开关 / 地址 / 密钥）、
+  `webapp/src/components/setting/mods/external-controller-cors.tsx`（allow-origins / allow-private-network）。
+- **启用开关**：前端写 `enable_external_controller` 到 `verge.json`，ArkTS **从来没有读过**这个键
+  （全仓只有 `VergeConfig.ets:103` 的默认值）→ 完全没有效果。
+- **地址 / 密钥**：`RuntimeConfig.overrides()` 强制 `external-controller=127.0.0.1:9090` + 应用内 secret；
+  更关键的是 mihomo 的 `PATCH /configs` schema（`hub/route/configs.go:41` `configSchema`）
+  **根本没有 external-controller / secret 字段** → 保存必定静默无效。
+- **CORS**：前端保存后调 `restartCore()`，但重启会重写运行时配置，`overrides()` 每次都强制
+  `allow-origins:['*']` + `allow-private-network:true` → 改了必被覆盖。
+- **平台能力核查（重要，不是“鸿蒙没有 API”）**：
+  - 外部控制器是 **mihomo 自己的 TCP 端口**，和鸿蒙 API 无关。地址/密钥/CORS **技术上都能做成真的**，
+    只要改 `RuntimeConfig.overrides()` + 同步 `MihomoBridge` / `MihomoWsHost` / `AppBridge.coreHeaders`
+    三处（后两者硬编码 `CONTROLLER_PORT` / `secret`）+ 重启内核。
+  - **唯一的真实平台限制**：上游 Windows 版用 `external-controller-unix`（unix socket）给应用自己用、
+    TCP 只给第三方；而 **ArkTS 的 `@ohos.net.socket` 没有 Unix domain socket**
+    （SDK `@ohos.net.socket.d.ts` 只有 TCP/UDP），所以应用自身控制通道只能用 TCP loopback。
+    推论：「启用外部控制器」这个开关无法做成「应用能用、外部不能用」——只能整体开/关，
+    而整体关掉应用自己就控制不了内核。这个开关本身建议置灰并说明原因。
+- 建议（等主人拍板）：
+  1. 「启用外部控制器」开关置灰（或改成「应用内控制器（强制启用）」只读展示）；
+  2. 地址/密钥/CORS 二选一：**做成真配置**（推荐，工作量中等，改密钥要同时刷新前端 REST/WS，
+     否则 401）或置灰只读展示真实值；
+  3. 地址建议限制为 loopback（允许改端口，不允许改成 0.0.0.0）。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人要求先汇报
+
+### BUG-104 托盘图标：设置里 3 个「自定义图片」入口全部无效（不是 Windows 变色图标）
+
+> 2026-12-01 晚复核。回答主人问题：设置里能改的是**自定义图片**，不是 Windows 那种随状态变色的内置图标。
+
+- 鸿蒙版可见的托盘相关项（`layout-viewer.tsx`）：
+  - `commonTrayIcon`（通用托盘图标，选 png/ico）→ 写 `common_tray_icon`；
+  - `systemProxyTrayIcon`（系统代理托盘图标）→ 写 `sysproxy_tray_icon`；
+  - `tunTrayIcon`（TUN 托盘图标）→ 写 `tun_tray_icon`；
+  - `tray_proxy_groups_display_mode` / `tray_inline_outbound_modes`（面板展示方式）。
+- 鸿蒙版**看不到**的项：`tray_icon`（单色/彩色）与 `enable_tray_speed` 是 `OS === 'macos'` 才渲染；
+  `enable_tray_icon` 整段被注释掉（所有平台都没有）。
+- 后端现状：`entry/src/main/ets/core/TrayIcon.ets:50-51` 永远加载包内
+  `icons/tray_white.png` / `icons/tray_black.png`，只读 `tray_event`，
+  **三个 `*_tray_icon` 键没有任何代码读取**；`tray_proxy_groups_display_mode` 等面板项也无人读取。
+- **平台能力核查（重要）**：`@hms.pcService.statusBarManager` 提供
+  `updateStatusBarIcon(context, {white, black})`（API 12+，本 SDK 已声明），
+  图标是 `PixelMap`，支持 PNG/SVG 等格式 → **自定义图标可以实现**，
+  **状态换图（TUN 开/关切换图标）也可以实现**。不存在“鸿蒙不能自定义托盘图标”的限制。
+- 影响：用户选完图保存成功，托盘毫无变化；预览还会 404（见 BUG-105）。
+- 方案（等主人拍板，二选一）：
+  1. **实现自定义图片**：读 `verge/icons/common.*` / `tun.*`，启动和 TUN 状态变化时调
+     `updateStatusBarIcon`；`sysproxy_tray_icon` 因鸿蒙无系统代理，改为「代理模式」状态图或置灰；
+  2. **只保留状态换图**（不开放自定义图）：内置两套图，TUN 开/关切换，设置项隐藏。
+- 状态：📋 未修 ｜ Owner：bugfix ｜ 2026-12-01 主人询问方案，待拍板
 
 ### BUG-105 自定义托盘图标文件名约定不一致，预览必 404
 
@@ -126,7 +189,9 @@
 - 影响：用户以为检查过更新，实际什么都没查；每次冷启动可能弹一次假成功。
 - 建议：要么实现 GitHub Release 检查（走 `HttpClient`，对比 `get_version`），
   要么隐藏 `auto_check_update` 并去掉自动检查；「检查更新」行保留跳 Release。
-- 状态：📋 未修 ｜ Owner：bugfix
+- **决策（2026-12-01 主人）**：保持现状，包括设置页「检查更新」按钮与启动后自动检查，都不改。
+  不再作为 bug 跟踪。
+- 状态：🚫 主人决定保持现状 ｜ Owner：main
 
 ### BUG-108 `update_profile` 下载失败只打日志，前端当成功
 

@@ -102,3 +102,24 @@
 - 未做 / 阻塞：`BUG-101/102/103/104/105/106/107` 与 P2 项未动；其中 TUN 5 字段、外部控制器、
   托盘图标、自动检查更新涉及置灰/产品决定，**等主人拍板**。
 - 交接：下一轮先处理 `BUG-101`（YAML 校验）与 `BUG-106`（provider 面板），再收 P2。
+
+## 2026-12-01 21:20 · 答复主人 4 个问题 + 复核 TUN/控制器/托盘图标
+
+- 目标：不加代码，先把主人问的弹窗归属、平台能力、托盘图标语义核实清楚；本轮代码改动为零。
+- 结论（证据都在源码里，见下）：
+  1. **TUN 弹窗 = 设置 → 虚拟网卡模式**，9 个可编辑项**全部无效**；
+     额外发现 **P0**：保存时 `patch_clash_config` 把 `{tun:{...}}`（无 `enable` 字段）PATCH 给
+     mihomo，`tunSchema.Enable` 非指针 bool 缺省 false → `ReCreateTun` → `closeTunListener()`，
+     **正在运行的 TUN 被拆掉**，UI 仍显示已连接（`KNOWN-ISSUES` BUG-115）。
+  2. **外部控制器 = 第二张图**（设置 → Clash → 外部控制器），启用/地址/密钥 + CORS 全无效。
+     不是“鸿蒙没 API”：地址/密钥/CORS 都能做真配置；唯一真实限制是 ArkTS 无 unix socket，
+     所以无法像 Windows 版那样“应用走 IPC、TCP 只给第三方”，启用开关本身无解（BUG-103）。
+  3. **托盘图标**：设置里是 3 个“自定义图片”入口（通用/系统代理/TUN），不是 Windows 变色图标；
+     `tray_icon`(单色/彩色)/`enable_tray_speed` 是 macOS-only、`enable_tray_icon` 被注释。
+     平台 `statusBarManager.updateStatusBarIcon({white,black})` 可用 → 自定义图与状态换图都能做（BUG-104）。
+  4. `auto_check_update` 与设置页「检查更新」：主人拍板保持现状，关闭该项（BUG-107 → 🚫）。
+- 改动：仅文档（KNOWN-ISSUES / TASKS），代码零改动。
+- 验证：以上均为源码静态核实；破坏性副作用需真机复现确认（判据：TUN 开启时保存弹窗后，
+  `core.log` 出现 `Start TUN listening error` 或直接无流量，status.json 仍 `tun=true`）。
+- 未做 / 阻塞：BUG-015/016/017 等主人拍板方案；BUG-003 真机验证待主人装机。
+- 交接：下一轮按主人指示修 BUG-015（优先修“保存拆 TUN”），再做 016/017。

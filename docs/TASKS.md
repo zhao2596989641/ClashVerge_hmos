@@ -25,6 +25,10 @@
 | BUG-012 | P0 | ✅ 已完成 | bugfix | 内容变更不重载内核：`applyRuntime` 走 `applyConfig`，配置路径不变被去重 | 切订阅/改增强/自动更新后 `reload.json` 的 `seq` 变化，内核载入新内容 | BUG-001 | `KNOWN-ISSUES` BUG-012 · `b96fe65` |
 | BUG-013 | P1 | ✅ 已完成 | bugfix | 坏 `profiles.json` / `verge.json` 可能被空库或默认值覆盖 | 损坏且无 `.bak` 时拒绝写盘并向前端报错；恢复备份后解除 | BUG-001 | `KNOWN-ISSUES` BUG-113 · `b96fe65` |
 | BUG-014 | P1 | ✅ 已完成 | bugfix | `unfixed_proxy` 静默失败，且回放逻辑会把旧选择重新固定 | `mustCall` + 成功后清 `selected-nodes.json` 对应组 | BUG-001 | `KNOWN-ISSUES` BUG-110 · `b96fe65` |
+| BUG-015 | P0 | ⛔ 待拍板 | bugfix | TUN 弹窗：保存会拆掉正在运行的 TUN；9 项全部无效 | 保存不再 PATCH tun 段；弹窗按主人方案改只读/可配 | 主人拍板 | `KNOWN-ISSUES` BUG-102 / BUG-115 |
+| BUG-016 | P1 | ⛔ 待拍板 | bugfix | 外部控制器（启用/地址/密钥/CORS）整块无效 | 按主人方案：置灰只读 或 做成真配置（含密钥同步） | 主人拍板 | `KNOWN-ISSUES` BUG-103 |
+| BUG-017 | P1 | ⛔ 待拍板 | bugfix | 托盘图标 3 个自定义入口无效 | 按主人方案：实现自定义图标/状态换图，或隐藏入口 | 主人拍板 | `KNOWN-ISSUES` BUG-104 / BUG-105 |
+| BUG-018 | P2 | 📋 待办 | bugfix | `save_profile_file` 恒 valid，非法 YAML 照收 | 非法内容返回 `invalid` 并保留原文件 | BUG-015/016 之后 | `KNOWN-ISSUES` BUG-101 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |
 
@@ -36,6 +40,14 @@
 | UP-002 | P1 | ⛔ 阻塞 | upstream | 评估上游自 `b3da333b` 以来的新功能 | 每项给出「跟 / 不跟 / 平台不适用」+ 理由 + 需要的 ArkTS 改动 | UP-001 | — |
 | UP-003 | P1 | ⛔ 阻塞 | upstream | 与主人确认同步策略（整包 rebase vs 选择性回移） | 主人拍板并写进 [UPSTREAM.md](UPSTREAM.md) 决策记录 | UP-001、UP-002 | — |
 | UP-004 | P2 | ⛔ 阻塞 | upstream | 执行同步并出 HAP | 前端构建 + HAP 构建通过；真机验证清单交接 | UP-003 | — |
+
+## 决策记录（主人拍板，勿擅自推翻）
+
+| 日期 | 决策 | 影响任务 |
+|---|---|---|
+| 2026-12-01 | 自动检查更新与设置页「检查更新」保持现状，不改 | `KNOWN-ISSUES` BUG-107 关闭 |
+| 2026-12-01 | TUN 弹窗 / 外部控制器 / 托盘图标三项先汇报，等主人拍板再动 | `BUG-015/016/017` |
+| 2026-12-01 | 本轮修复（`b96fe65`）允许推送 GitHub + GitCode | `DOC-002` 追加 |
 
 ## 已完成（本阶段之前）
 
