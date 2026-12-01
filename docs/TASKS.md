@@ -9,9 +9,9 @@
 
 | ID | 优先级 | 状态 | Owner | 任务 | 验收标准 | 依赖 | 关联 |
 |---|---|---|---|---|---|---|---|
-| DOC-001 | P0 | ✅ 已完成 | main | 建立文档骨架：README / STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal | 9 个文件齐全；新对话只读文档能接手；无敏感信息；单独提交并推送 | — | — |
+| DOC-001 | P0 | ✅ 已完成 | main | 建立文档骨架：README / STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal | 9 个文件齐全；新对话只读文档能接手；无敏感信息；单独提交并推送 | — | `9f8450e` |
 | DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认 | — | `64b98e7` `bc6fddb` `5fabf0c` |
-| DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（当前实际差异 24 个文件；`clash-info-card.tsx`、`pages/profiles.tsx` 已无差异，`profile-more.tsx` 有差异） | DOC-001 | — |
+| DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（24 个文件；23 行，第 21 行含 en/zh 两份） | DOC-001 | `9f8450e` |
 | BUG-001 | P0 | 🔧 进行中 | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 每项给出 `已修 / 部分修 / 未修 / 不适用` + 文件行号证据 + 对用户影响 | DOC-001 | — |
 | BUG-002 | P0 | 🔧 进行中 | bugfix | 核实 15 条「前端有调用、ArkTS 未注册」的命令是否构成用户可见死按钮 | 每条给出可达性、触发时机、有无 catch、判定、建议 | DOC-001 | — |
 | BUG-003 | P0 | 📋 待办 | bugfix + 主人 | 对 2026-11-26 最后 3 个提交做真机验证 | 按 [ENV.md](ENV.md) 判据逐项确认；缺失项标 ❓ | 主人装机 | `5fabf0c` |

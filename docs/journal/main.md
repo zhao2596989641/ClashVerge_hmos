@@ -15,11 +15,12 @@
   - 代码：无。
   - 提交：`docs(status): ...`（本轮单独提交）。
 - 验证：
-  - 3 个既有提交已推送并活查：GitHub / GitCode 的 `refs/heads/main` 均为 `5fabf0c` ✅。
+  - 3 个既有提交已推送并活查：GitHub / GitCode 的 `refs/heads/main` 曾均为 `5fabf0c` ✅。
+  - 本轮文档提交 `9f8450e`，推送后活查两个远端均为 `9f8450e` ✅。
   - 构建未重跑（本轮只改文档）。
 - 未做 / 阻塞：
   - `KNOWN-ISSUES.md` 里部分条目标「待核实」，等 Bug 修复对话逐项确认。
-  - `PORTING.md` §2.2 的 2 处过时清单待修（`DOC-003`）。
+  - `PORTING.md` §2.2 的 2 处过时清单已在本轮修正（`DOC-003` 完成）。
 - 交接：
   - Bug 修复对话从 `STATUS.md` → `WORKFLOW.md` → `TASKS.md` → `KNOWN-ISSUES.md` 开始；
   - 上游对话保持暂停，等 Bug 清零后再启动。

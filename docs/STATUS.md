@@ -16,7 +16,7 @@
 | 内核 | mihomo **v1.19.34**（源码随仓库，`bridge/` 为自写 C ABI + 子进程循环） |
 | 最新 HAP | `75,997,861 B`，构建于 **2026-11-26 19:44** ✅ 编译通过；❓ 最后 3 个提交未真机验证 |
 | 真机已验证基线 | **2026-11-20 12:06** 的 HAP（开屏、白闪等已由主人确认） |
-| Git | `main` = `5fabf0c`，GitHub / GitCode 两个远端均已同步 ✅ |
+| Git | `main` = `9f8450e`，GitHub / GitCode 两个远端均已同步 ✅ |
 | 当前阶段 | **文档完善 + 交 Bug 修复对话做全面验证/清零**；上游同步暂停 |
 | 下一阶段 | Bug 修复对话验证并修完 → 主人确认 → 本对话恢复上游跟进 |
 
@@ -68,6 +68,7 @@
 
 | 提交 | 内容 | 验证 |
 |---|---|---|
+| `9f8450e` | 新增协作文档层：STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal；修正 PORTING §2.2 | 文档检查 ✅ |
 | `5fabf0c` | 按主人决定实现上游功能：Geo 真实更新 / 日志设置 / 自动备份 / 端口探测 / 订阅事件 / core.log 等 | 编译 ✅，真机 ❓ |
 | `bc6fddb` | 全面审计后修数据安全 / 契约 / 状态回放类问题 | 编译 ✅，真机 ❓ |
 | `64b98e7` | 恢复每个订阅的增强项（rules / proxies / groups / merge），新增 Go `bridge/enhance` | Go 单测 ✅，真机 ❓ |
