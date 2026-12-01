@@ -172,6 +172,12 @@ export class ProfileStore {
   }
 
   static save(): void {
+    if (ProfileStore.parseFailed) {
+      // 索引损坏且没有可用 .bak：内存里的是空库/半库，写下去会把原文件永久覆盖。
+      // 保持原文件不动，等用户从备份恢复（恢复流程会 resetCache 解除本标记）。
+      Log.e('Profiles', 'skip save: profiles.json is corrupt and has no usable backup');
+      return;
+    }
     const arr: Record<string, Object | null>[] = [];
     for (let i = 0; i < ProfileStore.items.length; i++) {
       arr.push(ProfileStore.toRecord(ProfileStore.items[i]));
@@ -188,6 +194,14 @@ export class ProfileStore {
     ProfileStore.loaded = false;
     ProfileStore.items = [];
     ProfileStore.currentId = '';
+    // 恢复备份后磁盘上已经是好文件，必须解除写保护；原先不清这个标记，
+    // 坏库恢复后进程内仍一直读到空库、且继续拒绝写盘。
+    ProfileStore.parseFailed = false;
+  }
+
+  /** 索引损坏且无可用 .bak 时为 true；调用方应向前端报错而不是假装成功。 */
+  static isWriteBlocked(): boolean {
+    return ProfileStore.parseFailed;
   }
 
   static all(): ProfileItem[] {
@@ -467,11 +481,22 @@ export class ProfileStore {
   }
 
   /** 订阅下载：返回空串=成功，否则为错误信息 */
-  static async download(item: ProfileItem): Promise<string> {
+  static async download(item: ProfileItem,
+    override: Record<string, Object | null> | null = null): Promise<string> {
     if (item.url.length === 0) {
       return 'profile has no url';
     }
     const option = ProfileStore.parseOption(item);
+    // 更新时的临时 option（with_proxy/self_proxy 等）只对本次下载生效，不落盘。
+    if (override !== null) {
+      const overrideKeys = Object.keys(override);
+      for (let i = 0; i < overrideKeys.length; i++) {
+        const value = override[overrideKeys[i]];
+        if (value !== undefined) {
+          option[overrideKeys[i]] = value;
+        }
+      }
+    }
     const headers: Record<string, string> = {};
     // 上游语义：订阅可以自定义 UA / 超时 / 「使用代理下载」；原先三者全被忽略，
     // 需要私有 UA 或必须走代理才能拉的订阅永远失败。

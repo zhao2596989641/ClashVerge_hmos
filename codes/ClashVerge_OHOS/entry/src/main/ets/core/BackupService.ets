@@ -51,6 +51,19 @@ export class BackupService {
       if (BackupService.EXCLUDED.indexOf(name) >= 0) {
         continue;
       }
+      if (name === 'icons') {
+        // 用户自选图标（icons/*.png）属于配置要保留；icons/cache 是订阅图标缓存，
+        // 随时可重新下载，备份时排除，避免 zip 被缓存撑大（C1 补完）。
+        const iconNames = FsUtil.listDir(AppCtx.path(`${DIR_VERGE}/icons`));
+        for (let j = 0; j < iconNames.length; j++) {
+          if (iconNames[j] === 'cache') {
+            continue;
+          }
+          FsUtil.copyTree(AppCtx.path(`${DIR_VERGE}/icons/${iconNames[j]}`),
+            `${stageVerge}/icons/${iconNames[j]}`);
+        }
+        continue;
+      }
       FsUtil.copyTree(AppCtx.path(`${DIR_VERGE}/${name}`), `${stageVerge}/${name}`);
     }
     return stageVerge;

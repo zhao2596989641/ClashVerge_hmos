@@ -43,7 +43,9 @@ export async function enhanceProfiles() {
 }
 
 export async function patchProfilesConfig(profiles: ProfileSelection) {
-  return commands.patchProfilesConfig({ current: profiles.current })
+  // bindings.ts 会把参数包成 `{ profiles }`；这里再手工取 current 会变成
+  // `{ profiles: { current } }`，ArkTS 侧按 `profiles.current` 读即可。
+  return commands.patchProfilesConfig(profiles)
 }
 
 export async function createProfile(

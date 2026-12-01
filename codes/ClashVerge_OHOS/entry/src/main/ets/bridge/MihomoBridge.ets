@@ -1,6 +1,8 @@
 import { http } from '@kit.NetworkKit';
 
+import { AppCtx } from '../common/AppCtx';
 import { CONTROLLER_HOST, CONTROLLER_PORT, MIHOMO_VERSION } from '../common/Constants';
+import { FsUtil } from '../common/FsUtil';
 import { Log } from '../common/Logger';
 import { GeoUpdater } from '../core/GeoUpdater';
 import { HttpClient, HttpResult } from '../core/HttpClient';
@@ -33,6 +35,34 @@ export class MihomoBridge {
     MihomoBridge.secret = secret;
   }
 
+  /**
+   * 取消固定后同步删掉 `verge/selected-nodes.json` 里这一组的记录。
+   *
+   * `AppBridge.replaySelections()` 会在每次内核重载后把记录的节点重新 PUT 回去；
+   * 如果这里不清理，用户点「取消固定」后下一次开关 TUN / 切订阅又会被固定回来。
+   */
+  private static forgetReplaySelection(group: string): void {
+    const path = AppCtx.path('verge/selected-nodes.json');
+    const raw = FsUtil.readText(path);
+    if (raw.length === 0) {
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw) as Record<string, Object | null>;
+      const rebuilt: Record<string, Object | null> = {};
+      const keys = Object.keys(parsed);
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i] !== group) {
+          rebuilt[keys[i]] = parsed[keys[i]];
+        }
+      }
+      FsUtil.writeText(path, JSON.stringify(rebuilt));
+      Log.i('Mihomo', `forgot replay selection for group=${group}`);
+    } catch (e) {
+      Log.w('Mihomo', `drop replay selection failed: ${Log.err(e as Object)}`);
+    }
+  }
+
   static baseUrl(): string {
     return `http://${MihomoBridge.host}:${MihomoBridge.port}`;
   }
@@ -44,8 +74,8 @@ export class MihomoBridge {
   }
 
   /** 失败必须抛：provider 更新/健康检查失败时前端不能再弹「成功」 */
-  private static async mustCall(method: http.RequestMethod, path: string): Promise<void> {
-    const result = await MihomoBridge.call(method, path, '');
+  private static async mustCall(method: http.RequestMethod, path: string, body: string = ''): Promise<void> {
+    const result = await MihomoBridge.call(method, path, body);
     if (result.error.length > 0) {
       throw new Error(result.error);
     }
@@ -309,7 +339,9 @@ export class MihomoBridge {
       // 前端（vendor/tauri-plugin-mihomo-api）用的是 `{ data }`，这里两个名字都认
       const payload = args['data'] !== undefined && args['data'] !== null ? args['data'] : args['payload'];
       const body = payload === undefined || payload === null ? '{}' : JSON.stringify(payload);
-      await MihomoBridge.call(http.RequestMethod.PATCH, '/configs', body);
+      // 用 mustCall：内核拒绝（端口被占、非法值、401）时必须让前端收到错误，
+      // 不能保存失败还显示成功。
+      await MihomoBridge.mustCall(http.RequestMethod.PATCH, '/configs', body);
       return null;
     });
 
@@ -409,9 +441,13 @@ export class MihomoBridge {
     // 代理提供者 / 取消固定节点：mihomo REST 都有对应端点，不能当 noop
     bridge.register('plugin:mihomo|unfixed_proxy', async (args: Record<string, Object>): Promise<Object | null> => {
       const raw = args['groupName'] ?? args['group'];
-      if (typeof raw === 'string') {
-        await MihomoBridge.call(http.RequestMethod.DELETE, `/proxies/${encodeURIComponent(raw as string)}`, '');
+      if (typeof raw !== 'string') {
+        return null;
       }
+      const group = raw as string;
+      // 非 2xx 必须抛：原先静默成功，图钉状态与内核实际选择可能不一致。
+      await MihomoBridge.mustCall(http.RequestMethod.DELETE, `/proxies/${encodeURIComponent(group)}`);
+      MihomoBridge.forgetReplaySelection(group);
       return null;
     });
 

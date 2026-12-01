@@ -277,6 +277,11 @@ export class AppBridge {
       if (payload === undefined || payload === null) {
         return verge.get();
       }
+      if (verge.isWriteBlocked()) {
+        // verge.json 损坏且没有可用 .bak：继续 patch 只会改内存，重启即丢；
+        // 更糟的是下一次 save 可能把默认值写回去。明确报错，让用户先从备份恢复。
+        throw new Error('verge.json is corrupt and has no usable backup; restore a backup first');
+      }
       const before = verge.getBool('enable_tun_mode', false);
       verge.patch(payload);
       BackupScheduler.noteChange();
@@ -1107,7 +1112,11 @@ export class AppBridge {
     // 内核在**独立子进程**里：这里只写 reload.json（带 seq），子进程发现变化后
     // 自己 load；如果 TUN 本来是开着的，子进程会用同一个 tunfd 自动重挂
     // （见 bridge/child.go: childApplyReload）。所以这边不需要再管 fd。
-    CoreHost.applyConfig(path);
+    //
+    // 必须用 force：applyConfig 按“路径没变就跳过”去重，而运行时配置永远写同一个
+    // clash-verge.yaml；切订阅 / 改 Merge / 自动更新只改内容不改路径，走 applyConfig
+    // 会被直接跳过，内核继续跑旧配置。上面已经用 lastChanged 判过“内容真的变了”。
+    CoreHost.forceApplyConfig(path);
     AppBridge.replaySelections();
     return path;
   }
@@ -1806,15 +1815,39 @@ export class AppBridge {
     });
 
     bridge.register('patch_profiles_config', async (args: Record<string, Object>): Promise<Object | null> => {
-      const current = args['current'];
+      // 前端经 `bindings.ts` 调用时参数是 `{ profiles: { current } }`（Tauri 生成的函数签名），
+      // 旧包/直连调用则是 `{ current }`。两种形状都必须认：原先只读 `args['current']`，
+      // 于是切换订阅永远返回 `skipped`，前端只看 `status==='valid'`，表现就是“点订阅没反应”。
+      const rawCurrent = args['current'];
+      const rawProfiles = args['profiles'];
+      let current = typeof rawCurrent === 'string' ? rawCurrent as string : '';
+      if (current.length === 0 && rawProfiles !== undefined && rawProfiles !== null &&
+        typeof rawProfiles === 'object') {
+        const nested = (rawProfiles as Record<string, Object | null>)['current'];
+        if (typeof nested === 'string') {
+          current = nested as string;
+        }
+      }
       const outcome: Record<string, Object | null> = {};
-      if (typeof current !== 'string') {
+      if (current.length === 0) {
         // 前端会把结果当 ValidationOutcome 读 .status，返回 null 会直接 TypeError
         outcome['status'] = 'skipped';
         outcome['reason'] = 'empty';
         return outcome;
       }
-      ProfileStore.setCurrent(current as string);
+      if (ProfileStore.isWriteBlocked()) {
+        // 索引损坏且无可用备份：此时 setCurrent 只会改内存，重启就丢；明确报错让用户先恢复备份。
+        outcome['status'] = 'invalid';
+        outcome['reason'] = 'profiles index corrupt; restore a backup first';
+        return outcome;
+      }
+      if (ProfileStore.find(current) === null) {
+        // uid 可能来自前端缓存/已删除订阅：不能把当前订阅指到不存在的条目。
+        outcome['status'] = 'skipped';
+        outcome['reason'] = 'not-found';
+        return outcome;
+      }
+      ProfileStore.setCurrent(current);
       BackupScheduler.noteChange();
       // DNS 覆写是「按订阅记忆 + 一个全局开关」：不重算的话，切到没开覆写的订阅时
       // 界面显示"关闭"、内核还在套上一个订阅的 DNS（2026-11-26 审计发现）。
@@ -1921,9 +1954,21 @@ export class AppBridge {
       if (item === null) {
         return null;
       }
-      const error = await ProfileStore.download(item);
+      // 前端更新订阅时会带一个临时 option（with_proxy/self_proxy），上游把它合并进本次下载；
+      // 原先直接丢掉，导致「使用 Clash 代理更新」开关对这一次更新不生效。
+      const rawOption = args['option'];
+      const option = (rawOption !== undefined && rawOption !== null && typeof rawOption === 'object')
+        ? rawOption as Record<string, Object | null> : null;
+      const error = await ProfileStore.download(item, option);
       if (error.length > 0) {
-        Log.w('Profiles', `update failed: ${error}`);
+        // 必须抛：前端 mutate 只有 reject 才会走错误提示；原先吞掉后手动更新失败
+        // 看起来像成功（列表仍是旧内容/旧时间）。
+        throw new Error(error);
+      }
+      BackupScheduler.noteChange();
+      // 上游语义：更新的如果是当前订阅，要立刻把新内容应用到内核（强制重载）。
+      if (item.uid === ProfileStore.currentUid()) {
+        await AppBridge.applyRuntime(verge);
       }
       return null;
     });

@@ -11,6 +11,12 @@ import { Log } from '../common/Logger';
 export class VergeConfig {
   private path: string = '';
   private data: Record<string, Object | null> = {};
+  /**
+   * verge.json 损坏且没有可用 .bak 时为 true。
+   * 此时内存里是默认值，任何 save 都会把用户设置永久覆盖，所以必须拒绝写盘，
+   * 等用户从备份恢复（reload 成功后解除）。
+   */
+  private parseFailed: boolean = false;
 
   constructor(filesDir: string) {
     this.path = `${filesDir}/${FILE_VERGE_JSON}`;
@@ -107,11 +113,14 @@ export class VergeConfig {
   private load(): void {
     const raw = FsUtil.readText(this.path);
     if (raw.length === 0) {
+      // 全新安装：没有旧文件，允许后续写盘。
+      this.parseFailed = false;
       return;
     }
     let stored: Record<string, Object | null> | null = null;
     try {
       stored = JSON.parse(raw) as Record<string, Object | null>;
+      this.parseFailed = false;
     } catch (e) {
       // 半截 JSON：退回上一份 .bak。**不能**直接用默认值继续跑——
       // 之后任意一次 patch 都会把默认值整份写回去，用户设置全丢（2026-11-26 审计）。
@@ -121,13 +130,16 @@ export class VergeConfig {
         try {
           stored = JSON.parse(bak) as Record<string, Object | null>;
           FsUtil.writeText(this.path, bak);
+          this.parseFailed = false;
           Log.w('VergeConfig', 'recovered from verge.json.bak');
         } catch (e2) {
           Log.e('VergeConfig', 'verge.json.bak also corrupt; keep defaults for this run');
+          this.parseFailed = true;
           return;
         }
       } else {
         Log.e('VergeConfig', 'verge.json corrupt without .bak; keep defaults for this run');
+        this.parseFailed = true;
         return;
       }
     }
@@ -166,7 +178,13 @@ export class VergeConfig {
   /** 备份恢复后重新读盘（清掉内存里的旧配置） */
   reload(): void {
     this.data = VergeConfig.defaults();
+    this.parseFailed = false;
     this.load();
+  }
+
+  /** verge.json 损坏且无可用 .bak 时为 true；调用方应报错而不是假装保存成功。 */
+  isWriteBlocked(): boolean {
+    return this.parseFailed;
   }
 
   get(): Record<string, Object | null> {
@@ -185,6 +203,10 @@ export class VergeConfig {
   }
 
   save(): void {
+    if (this.parseFailed) {
+      Log.e('VergeConfig', 'skip save: verge.json is corrupt and has no usable backup');
+      return;
+    }
     try {
       FsUtil.writeTextSafely(this.path, JSON.stringify(this.data));
     } catch (e) {
