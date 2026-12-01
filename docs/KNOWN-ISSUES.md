@@ -65,14 +65,17 @@
 - 建议：整块置灰并说明「鸿蒙只允许本机控制器，端口/密钥由应用管理」；或把真实值只读展示。
 - 状态：📋 未修 ｜ Owner：bugfix
 
-### BUG-104 托盘图标 5 项设置是死开关
+### BUG-104 托盘自定义图标 3 个入口是死开关
 
-- 位置：`webapp/src/components/setting/mods/layout-viewer.tsx` 写入 `tray_icon` /
-  `enable_tray_icon` / `common_tray_icon` / `sysproxy_tray_icon` / `tun_tray_icon`；
+- 位置：`webapp/src/components/setting/mods/layout-viewer.tsx` 的
+  `commonTrayIcon` / `sysproxyTrayIcon` / `tunTrayIcon` 三个 Item（约 504 / 560 / 614 行）
+  写入 `common_tray_icon` / `sysproxy_tray_icon` / `tun_tray_icon`；
   `entry/src/main/ets/core/TrayIcon.ets:50` 永远加载包内 `icons/tray_white.png` / `tray_black.png`，
   只读 `tray_event`，不读这些键。
-- 影响：用户切换图标/单色/彩色，托盘毫无变化；选自定义图片也没有预览。
-- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么整块隐藏；
+- 影响：用户点「浏览」选自定义托盘图标，保存成功，托盘毫无变化；选完预览也是空的（见 BUG-105）。
+- 补充：`tray_icon`（单色/彩色）与 `enable_tray_speed` 两项在 `layout-viewer.tsx` 里是
+  `OS === 'macos'` 才渲染，鸿蒙看不到，不算 bug。
+- 建议：要么实现（statusBarManager 支持自定义图标，读 `verge/icons/`），要么把这三个入口隐藏；
   按主人规矩，先汇报再决定，不要留假开关。
 - 状态：📋 未修 ｜ Owner：bugfix
 
@@ -131,13 +134,6 @@
 - 建议：实现 ArkWeb 的拖放事件 + `plugin:fs|read_text_file`，或去掉拖拽提示/监听。
 - 状态：📋 未修 ｜ Owner：bugfix
 
-### BUG-205 `get_pending_failures` 未注册，启动时打 warning
-
-- 位置：`store/store-reads.ts:50` 启动时调用；`AppBridge.installNoops()` 的数组里没有它。
-- 影响：每次启动 `console.warn`，功能上无 UI 影响（有 `.catch`）。
-- 建议：注册为返回 `[]` 的 noop，或让前端跳过。
-- 状态：📋 未修 ｜ Owner：bugfix ｜ 优先级 P3
-
 ## P3 — 低影响 / 清理
 
 ### BUG-301 `profiles.chain` 恒为 `[]` 的死字段
@@ -167,9 +163,11 @@
 
 ## 死按钮 / 静默 noop 专项
 
-`AppBridge.installNoops()`（`AppBridge.ets:2611` 起）会批量注册返回 `null` 的 noop。
-**noop 不会报错，所以「点了没反应」比「报 command not implemented」更难发现。**
-以下是前端有调用、ArkTS 侧是 noop 的命令，以及它们的真实可达性：
+**核查结论：这 15 条在 ArkTS 侧全部有注册，不存在“command not implemented”缺口。**
+14 条在 `AppBridge.installNoops()` 的 `nullCommands`（`AppBridge.ets:2613-2631`）里返回 `null`；
+`get_pending_failures` 在 `emptyListCommands`（`AppBridge.ets:2695-2703`）里返回 `[]`。
+下面是每条的真实可达性——**它们全部被平台条件/无入口/事件不发挡住，没有用户可见死按钮**。
+真正的用户可见问题在 P1 的「假成功」条目里。
 
 | 命令 | 对应 UI / 触发 | 鸿蒙可达? | 判定 | 建议 |
 |---|---|---|---|---|
@@ -181,9 +179,9 @@
 | `invoke_uwp_tool` | 设置页 UWP 工具 | 否：`{isWIN && ...}` | 无影响 | 保持 noop |
 | `open_devtools` | 开发者工具 | 否：无 UI 调用点；shim `HIDDEN_HINTS` 也匹配 `openDevTools` | 无影响 | 保持 noop |
 | `take_service_*_notice` / `take_discarded_keys_notice` | 通知事件回调 | 否：ArkTS 侧没有发送 `service_core::*` / `enhance::discarded_keys` 事件的代码路径（前端只会在收到事件后才调这些命令） | 无影响 | 保持 noop |
-| `get_pending_failures` | 启动快照读取 | **是**（`store-reads.ts:50`） | 仅 warning | 注册返回 `[]` |
+| `get_pending_failures` | 启动快照读取 | 是（`store-reads.ts:50`） | 已注册为返回 `[]`，无影响 | 保持 |
 
-> 审计方法教训：只搜 `register('xxx'` 会把 `installNoops` 数组误判成「未注册」。
+> 审计方法教训：只搜 `register('xxx'` 会把 `installNoops` / `emptyListCommands` 数组误判成「未注册」。
 > 见 [LESSONS.md](LESSONS.md) §4.4。
 
 ## 平台限制（🚫 查证过，不要再试）

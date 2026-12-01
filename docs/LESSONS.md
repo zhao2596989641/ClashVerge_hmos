@@ -98,8 +98,8 @@ c-archive 构建漏了 `-ldflags "-X .../constant.Version=v1.19.34"`，UI 就显
 - 能力门禁用上游自带的 `data-setting-target` 锚点 + 注入 CSS，**不要改上游组件结构**。
 
 ### 4.4 静态命令审计的陷阱
-`AppBridge.installNoops()` 会批量注册一批返回 `null` 的 noop 命令（服务模式、更新器、Windows 专属等）。
-只搜 `register('xxx'` 会误判「未注册」。审计时必须把 `installNoops` 的数组算进去，
+`AppBridge.installNoops()` 会批量注册一批返回 `null` 的 noop 命令（服务模式、更新器、Windows 专属等），
+`emptyListCommands` 还会批量注册返回 `[]` 的命令。只搜 `register('xxx'` 会误判「未注册」。审计时必须把 `installNoops` 的数组算进去，
 并进一步判断：**noop 背后的 UI 控件用户能不能点到**。noop 是静默的，比报错更难发现。
 
 ## 5. mihomo 语义
