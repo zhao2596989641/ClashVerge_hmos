@@ -211,6 +211,16 @@ export class TrayIcon {
         Log.w('Tray', `load builtin tun icon failed: ${Log.err(e as Object)}`);
       }
     }
+    // TUN 关闭的默认图：绿色填充的 logo（主人 2026-12-01 要求）。
+    // 绿色取自官方 TUN 图标的圆圈 #15BC51，两套槽位用同一颜色，深浅壁纸都不难看。
+    try {
+      const greenWhite = await this.loadIcon('icons/tray_green.png');
+      const greenBlack = await this.loadIcon('icons/tray_green.png');
+      const greenIcons: statusBarManager.StatusBarIcon = { white: greenWhite, black: greenBlack };
+      return greenIcons;
+    } catch (e) {
+      Log.w('Tray', `load green tray icon failed: ${Log.err(e as Object)}`);
+    }
     const white = await this.loadIcon('icons/tray_white.png');
     const black = await this.loadIcon('icons/tray_black.png');
     const icons: statusBarManager.StatusBarIcon = { white: white, black: black };

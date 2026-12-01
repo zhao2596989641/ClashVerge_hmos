@@ -219,3 +219,24 @@
   需主人再验一次）。
 - 交接：若托盘图标仍不变，检查 hilog `[Tray] icon refreshed tun=true` 与 `updateStatusBarIcon` 是否报错；
   若标题栏仍偏宽，记录 `getWindowDecorHeight()` 读到的默认值。
+
+## 2026-12-01 23:11 · 日志审查 + 托盘默认图标改绿 + 冷启动窗口下移
+
+- 主人导出的日志包（`clash-verge-logs-20261201-223245.zip`）审查结论：
+  - ✅ 端口冲突修复生效：`[Bridge] patch_clash_config failed: 端口 7890 已被 Clash 的 mixed-port 占用`，立即失败；
+  - ✅ 上一版的自检回滚正确：`[Clash] controller not ready on 7890, rollback to 9090`；
+  - ✅ TUN 开/关、收托盘/恢复、WS 重连都正常（`[Tray] icon refreshed tun=true/false` 成对出现）；
+  - 噪音（非 bug）：冷启动瞬间前端查控制器会失败（`[Http] ... code=2300007`、`MihomoWs ws error code=200`），
+    重试后自愈；mihomo 重载时自身打印 `External controller serve error: http: Server closed`；
+    节点健康检查超时是订阅节点问题。
+- 改动：
+  1. 托盘默认图标（TUN 关）改成绿色填充 logo：新增 `rawfile/icons/tray_green.png`，
+     颜色取官方 TUN 状态图圆圈绿 **#15BC51**（从上游图标像素采样），白/黑槽位都用它；
+     TUN 开仍是「绿圈 + 白 logo」，两者可区分。
+  2. 冷启动窗口位置下移：`EntryAbility.centerWindowIfFloating` 原来只按 `availableHeight` 居中，
+     底部 Dock 被扣掉导致整体偏上。现在补 `(screen.height - availableHeight) / 2` 的下移偏置，
+     并夹在可用区内，避免压到 Dock（实测 1886 可用 / 1394 窗高下，y 246 → 343）。
+  3. 日志噪音：`BackupService.copyAny` 对 URI 的 copyFileSync 失败属正常路径，warn 降为 info。
+- 验证：HAP 编译 ✅ `76,091,868 B`（2026-12-01 23:11，md5 5261c1b9…）；包内确认含 `tray_green.png` /
+  `bottomBias`；**真机 ❓**。
+- 下一步：主人复测图标颜色与窗口位置；若仍偏，按日志里新加的 `screen / bias` 字段微调。

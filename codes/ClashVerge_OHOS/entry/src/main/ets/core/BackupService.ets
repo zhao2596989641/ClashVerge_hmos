@@ -258,7 +258,9 @@ export class BackupService {
       fs.copyFileSync(source, destination);
       return '';
     } catch (e) {
-      Log.w('Backup', `copyFileSync failed, fallback: ${Log.err(e as Object)}`);
+      // 文档选择器返回的是 URI，`copyFileSync` 对它本来就不支持（13900002），
+      // 走手动读写是**正常路径**，不是异常 —— 之前用 warn 打日志，把导出的日志包弄得像出了错。
+      Log.i('Backup', `copyFileSync unsupported target, fallback to manual write: ${Log.err(e as Object)}`);
     }
     try {
       const bytes = FsUtil.readBytes(source);

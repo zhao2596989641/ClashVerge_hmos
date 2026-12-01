@@ -262,15 +262,23 @@ export default class EntryAbility extends UIAbility {
       const screen = display.getDefaultDisplaySync();
       const availW = screen.availableWidth > 0 ? screen.availableWidth : screen.width;
       const availH = screen.availableHeight > 0 ? screen.availableHeight : screen.height;
+      const screenH = screen.height > 0 ? screen.height : availH;
       const x = Math.max(0, Math.round((availW - rect.width) / 2));
-      const y = Math.max(0, Math.round((availH - rect.height) / 2));
+      // 只按「可用区」居中会整体偏上：availableHeight 扣掉了底部 Dock/系统栏，
+      // 被扣掉的部分全在下方，视觉重心就高了。把差值的一半补到 y 上，接近整屏视觉居中
+      // （实测 MateBook Pro S：可用 1886、窗高 1394 时补约 97px，正好落在系统默认位置附近）。
+      const bottomBias = Math.max(0, Math.round((screenH - availH) / 2));
+      const wantedY = Math.round((availH - rect.height) / 2) + bottomBias;
+      // 别把窗口压到底部 Dock 上：下边界不超过可用区
+      const y = Math.max(0, Math.min(wantedY, availH - rect.height));
       this.centeredOnce = true;
       if (Math.abs(rect.left - x) <= 2 && Math.abs(rect.top - y) <= 2) {
         Log.i('Ability', `window already centered at ${rect.left},${rect.top}`);
         return;
       }
       Log.i('Ability', `center window: ${rect.left},${rect.top} -> ${x},${y} ` +
-        `(available ${availW}x${availH}, window ${rect.width}x${rect.height})`);
+        `(available ${availW}x${availH}, screen ${screen.width}x${screenH}, ` +
+        `window ${rect.width}x${rect.height}, bias ${bottomBias})`);
       win.moveWindowTo(x, y).catch((e: Object) => {
         Log.w('Ability', `moveWindowTo failed: ${Log.err(e)}`);
       });
