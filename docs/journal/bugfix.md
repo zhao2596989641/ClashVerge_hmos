@@ -265,3 +265,26 @@
   按 logo 非透明包围盒逐行插值），白/黑槽位共用；删除 `tray_tun_green.png`。NOTICE 同步。
 - 验证：HAP 编译 ✅ `76,083,946 B`（2026-12-01 23:24，md5 95434570…）；
   包内 icons 为 `tray_white/tray_black/tray_tun_gradient`；**真机 ❓**。
+
+## 2026-12-04 00:15 · 修托盘菜单 IP 信息更新不及时
+
+- 反馈：左键托盘菜单里的 IP 信息更新迟钝（切 TUN / 切节点后点开，还是旧出口的 IP）。
+- 根因（三处叠加）：
+  1. `TrayPanel.syncLocalFlags()` / `loadLocalInfo()` 检测到 TUN 状态变化时只 `syncAppProxy()`，
+     没重拉 IP；而 30s 兜底节流又把更新窗口拖到半分钟内；
+  2. 节点变化（`readNode`）完全没触发 IP 刷新 —— 切节点后节点名变了、IP 还是旧的；
+  3. 检测服务只有 `api.ip.sb` 一家，它一慢/一挂就停在缓存值；且面板打开时
+     `pollSlow` 与 `fetchIp` 会并发打两遍请求（节流窗口没先占）。
+- 改动（`entry/src/main/ets/pages/TrayPanel.ets`）：
+  - 新增 `applyTunState()`：TUN 变化 → 更新 app 代理 + `scheduleIpRefresh(2000)`；
+  - 新增 `scheduleIpRefresh()`：防抖刷新，先占 10s 节流窗口，事件连环触发只发一次请求；
+  - 新增 `noteNodeChange()`：节点变化（含切直连）→ `scheduleIpRefresh(1500)`，首帧只记基线；
+  - 面板内切模式成功后 → `scheduleIpRefresh(1200)`（原来只在 TUN 开时立即拉）；
+  - 兜底节流 30s → 10s；
+  - `fetchIp` 改为多服务顺序回退（api.ip.sb → ipwho.is → get.geojs.io），
+    统一映射到面板字段（新增 `applyIpData` / `requestIp` / `jsonObj`）；
+  - `aboutToAppear` / `onPageShow` 先占节流窗口再 `pollSlow`，避免并发重复请求；
+  - `aboutToDisappear` 清理 `ipTimer`。
+- 验证：HAP 编译 ✅ `76,091,519 B`（2026-12-04 00:11，md5 f84d8d51…）；
+  **真机 ❓**（本次改动需主人实测：切 TUN / 切节点 / 切模式后打开面板看 IP 是否跟手）。
+- 日志判据：面板日志会出现 `node changed ... refresh ip`；hilog `[TrayPanel]`。

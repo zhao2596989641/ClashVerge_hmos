@@ -12,6 +12,19 @@ import { FsUtil } from '../common/FsUtil';
 import { Log } from '../common/Logger';
 
 /**
+ * 托盘面板的 IP 检测服务（按顺序回退）。
+ *
+ * 主界面 `webapp/src/services/api.ts` 有 6 个服务轮换；托盘面板之前只打 `api.ip.sb` 一个，
+ * 那家一慢/一挂，面板的 IP 就停在缓存值不动 —— 主人反馈「IP 更新不及时」的一个原因。
+ * 这里保留主界面用的前 3 个（字段映射见 `applyIpData`），失败立刻换下一个。
+ */
+const IP_CHECK_URLS: string[] = [
+  'https://api.ip.sb/geoip',
+  'https://ipwho.is/',
+  'https://get.geojs.io/v1/ip/geo.json',
+];
+
+/**
  * 托盘面板配色 Token —— 全部取自 HarmonyOS 系统色，深浅色各一套。
  *
  * 依据：《色彩》设计规范 + 《系统资源》ts-appendix-system-resources
@@ -157,6 +170,10 @@ struct TrayPanel {
   private wsMemory: TrayWs | null = null;
   private wsConnections: TrayWs | null = null;
   private lastIpFetch: number = 0;
+  /** 出口可能已变（TUN / 节点 / 模式）时的防抖刷新 timer，避免连环事件打多个 IP 请求 */
+  private ipTimer: number = -1;
+  /** 上一次显示的节点；变化说明出口可能换了，要重拉 IP */
+  private lastNode: string = '';
   private chartW: number = 300;
   private chartH: number = 96;
   /**
@@ -177,9 +194,11 @@ struct TrayPanel {
     this.startStreams();
     this.subscribeStateEvents();
     this.pollFast();
+    // ⚠️ 先占住 IP 节流窗口再调 pollSlow：否则 pollSlow 里的 10s 判断会命中，
+    //    和下面这次 fetchIp 并发打两遍检测服务（面板每次打开都会发生）。
+    this.lastIpFetch = Date.now();
     this.pollSlow();
     // 立即拉一次 IP（不再等在前两个 HTTP 请求后面）
-    this.lastIpFetch = Date.now();
     this.fetchIp();
     // 1s：本地开关（verge.json）+ 内核模式（/configs）—— 都是小请求，面板是秒级交互，5s 太钝
     this.timer = setInterval((): void => {
@@ -237,8 +256,9 @@ struct TrayPanel {
     Log.i('TrayPanel', 'page show again -> refresh now');
     this.loadLocalInfo();
     this.pollFast();
-    this.pollSlow();
+    // 同上：先占节流窗口，避免 pollSlow 与下面这次 fetchIp 并发打两遍
     this.lastIpFetch = Date.now();
+    this.pollSlow();
     this.fetchIp();
   }
 
@@ -265,6 +285,10 @@ struct TrayPanel {
     if (this.timerSlow !== -1) {
       clearInterval(this.timerSlow);
       this.timerSlow = -1;
+    }
+    if (this.ipTimer !== -1) {
+      clearTimeout(this.ipTimer);
+      this.ipTimer = -1;
     }
     this.stopStreams();
   }
@@ -396,7 +420,7 @@ struct TrayPanel {
   private loadLocalInfo(): void {
     try {
       const verge = JSON.parse(this.readText('verge/verge.json')) as Record<string, Object | null>;
-      this.tunOn = verge['enable_tun_mode'] === true;
+      this.applyTunState(verge['enable_tun_mode'] === true);
       const controllerPort = verge['external_controller_port'];
       if (typeof controllerPort === 'number' && (controllerPort as number) > 0) {
         this.controllerPort = controllerPort as number;
@@ -449,6 +473,53 @@ struct TrayPanel {
     } catch (e) {
       Log.w('TrayPanel', `sync app proxy failed: ${Log.err(e as Object)}`);
     }
+  }
+
+  /**
+   * TUN 状态变了才走这里：更新 app 级代理 + 安排一次 IP 刷新。
+   *
+   * ⚠️ 之前只 syncAppProxy()、不重拉 IP：主界面开/关 TUN 后点开托盘菜单，
+   *    节点/模式都是新的，唯独 IP 还停在旧出口（30s 节流窗口）—— 这就是主人反馈的
+   *    「IP 更新不及时」之一。
+   */
+  private applyTunState(tun: boolean): void {
+    if (tun === this.tunOn) {
+      return;
+    }
+    this.tunOn = tun;
+    this.syncAppProxy();
+    // TUN 开/关会触发整核重载：等 2s 再拉，避免第一发正好打在重载窗口上白失败
+    this.scheduleIpRefresh(2000);
+  }
+
+  /** 出口可能变了（TUN / 节点 / 模式）：防抖后重拉 IP，多次事件只发一次请求 */
+  private scheduleIpRefresh(delayMs: number): void {
+    // 先占住节流窗口：pollSlow 的 10s 判断看到的是「刚拉过」，不会重复发请求
+    this.lastIpFetch = Date.now();
+    if (this.ipTimer !== -1) {
+      clearTimeout(this.ipTimer);
+    }
+    this.ipTimer = setTimeout((): void => {
+      this.ipTimer = -1;
+      this.lastIpFetch = Date.now();
+      this.fetchIp();
+    }, delayMs);
+  }
+
+  /** 节点变了 → 出口 IP 可能变了；第一次读到只记基线，不触发刷新 */
+  private noteNodeChange(): void {
+    if (this.lastNode.length === 0) {
+      this.lastNode = this.node;
+      return;
+    }
+    if (this.node === this.lastNode) {
+      return;
+    }
+    const previous = this.lastNode;
+    this.lastNode = this.node;
+    Log.i('TrayPanel', `node changed ${previous} -> ${this.node}, refresh ip`);
+    // 切换节点到连接建立需要一点时间，1.5s 后再拉
+    this.scheduleIpRefresh(1500);
   }
 
   /** 订阅更新时间：完整年月日，配合「更新于」才是通顺的中文 */
@@ -614,7 +685,12 @@ struct TrayPanel {
     }
   }
 
-  /** 5s 档：/proxies 体积大（几百个节点），单独降频；IP 顺带 30s 节流 */
+  /**
+   * 5s 档：/proxies 体积大（几百个节点），单独降频。
+   *
+   * IP 兜底节流 10s（原来是 30s）：菜单是「点开就要看到当前出口」的场景，
+   * 30s 太钝；出口变化时另有 scheduleIpRefresh 立即刷新，这里只兜底漏网事件。
+   */
   private async pollSlow(): Promise<void> {
     if (this.busySlow) {
       return;
@@ -626,7 +702,7 @@ struct TrayPanel {
       if (proxies !== null) {
         this.readNode(proxies);
       }
-      if (Date.now() - this.lastIpFetch > 30000) {
+      if (Date.now() - this.lastIpFetch > 10000) {
         this.lastIpFetch = Date.now();
         this.fetchIp();
       }
@@ -641,11 +717,7 @@ struct TrayPanel {
   private syncLocalFlags(): void {
     try {
       const verge = JSON.parse(this.readText('verge/verge.json')) as Record<string, Object | null>;
-      const tun = verge['enable_tun_mode'] === true;
-      if (tun !== this.tunOn) {
-        this.tunOn = tun;
-        this.syncAppProxy();
-      }
+      this.applyTunState(verge['enable_tun_mode'] === true);
       const port = verge['verge_mixed_port'];
       if (typeof port === 'number' && (port as number) > 0 && (port as number) !== this.proxyPort) {
         this.proxyPort = port as number;
@@ -782,6 +854,7 @@ struct TrayPanel {
       this.nodeType = 'DIRECT';
       this.nodeUdp = false;
       this.nodeDelay = 0;
+      this.noteNodeChange();
       return;
     }
     const groupName = this.pickGroup(map);
@@ -798,6 +871,7 @@ struct TrayPanel {
       return;
     }
     this.node = now as string;
+    this.noteNodeChange();
     const selected = map[now];
     if (selected !== undefined && selected !== null && typeof selected === 'object') {
       const detail = selected as Record<string, Object | null>;
@@ -820,48 +894,117 @@ struct TrayPanel {
     return typeof delay === 'number' ? delay as number : 0;
   }
 
+  /**
+   * 拉取出口 IP。
+   *
+   * 出口由「TUN 开/关 + 当前节点 + 代理模式」决定，这三样任一变化都会经
+   * `scheduleIpRefresh` 主动重拉；这里的轮询只是兜底。
+   * 检测服务按顺序回退 —— 之前只打 api.ip.sb 一家，它一慢/一挂，
+   * 面板就永远停在缓存值上（「更新不及时」的另一个原因）。
+   */
   private async fetchIp(): Promise<void> {
     try {
       // TUN 关：直连真实出口；TUN 开：走本地 mixed-port，和 Windows 的行为一致。
       this.syncAppProxy();
-      let result = await HttpClient.request('https://api.ip.sb/geoip', http.RequestMethod.GET, '', {}, 6000);
-      if (this.tunOn && (result.error.length > 0 || result.code !== 200)) {
-        result = await HttpClient.requestViaProxy('https://api.ip.sb/geoip', this.proxyPort, 6000);
-      }
-      if (result.error.length > 0 || result.code !== 200) {
-        // 已经有 IP（缓存或上一次成功）时不要再报错：
-        // 否则会出现"上面明明显示着 IP、旁边却写获取失败"，而且要等下一轮才消。
-        if (this.ip === '--') {
-          this.ipError = 'IP 信息获取失败';
+      for (let i = 0; i < IP_CHECK_URLS.length; i++) {
+        const data = await this.requestIp(IP_CHECK_URLS[i]);
+        if (data !== null) {
+          this.applyIpData(data);
+          return;
         }
-        return;
       }
-      const data = JSON.parse(result.body) as Record<string, Object | null>;
-      const ip = data['ip'];
-      if (typeof ip !== 'string') {
-        if (this.ip === '--') {
-          this.ipError = 'IP 信息获取失败';
-        }
-        return;
+      // 已经有 IP（缓存或上一次成功）时不要再报错：
+      // 否则会出现"上面明明显示着 IP、旁边却写获取失败"，而且要等下一轮才消。
+      if (this.ip === '--') {
+        this.ipError = 'IP 信息获取失败';
       }
-      this.ipError = '';
-      this.ip = ip as string;
-      this.country = this.textOf(data['country'], '未知');
-      this.countryCode = this.textOf(data['country_code'], '');
-      this.isp = this.textOf(data['isp'], this.textOf(data['organization'], '--'));
-      this.org = this.textOf(data['organization'], this.textOf(data['asn_organization'], '--'));
-      const city = this.textOf(data['city'], '');
-      const region = this.textOf(data['region'], '');
-      this.location = [this.country, region, city].filter((v: string): boolean => v.length > 0).join(' · ');
-      this.timezone = this.textOf(data['timezone'], '--');
-      const asn = data['asn'];
-      this.asn = typeof asn === 'number' ? `AS${asn as number}` : this.textOf(data['asn_organization'], '--');
-      this.saveIpCache();
     } catch (e) {
       if (this.ip === '--') {
         this.ipError = 'IP 信息获取失败';
       }
     }
+  }
+
+  /** 请求单个 IP 服务；TUN 开时 app 级代理偶发没生效，失败再用 mixed-port 显式重试一次 */
+  private async requestIp(url: string): Promise<Record<string, Object | null> | null> {
+    try {
+      let result = await HttpClient.request(url, http.RequestMethod.GET, '', {}, 5000);
+      if ((result.error.length > 0 || result.code !== 200) && this.tunOn) {
+        result = await HttpClient.requestViaProxy(url, this.proxyPort, 5000);
+      }
+      if (result.error.length > 0 || result.code !== 200) {
+        return null;
+      }
+      const data = JSON.parse(result.body) as Record<string, Object | null>;
+      const ip = data['ip'];
+      if (typeof ip !== 'string' || (ip as string).length === 0) {
+        return null;
+      }
+      return data;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /**
+   * 三个检测服务字段名不一样，统一映射到面板字段：
+   *   api.ip.sb    ：isp / organization / asn_organization / asn / timezone
+   *   ipwho.is     ：connection.isp / connection.org / connection.asn / timezone.id
+   *   get.geojs.io ：organization_name / asn / timezone
+   */
+  private applyIpData(data: Record<string, Object | null>): void {
+    this.ipError = '';
+    this.ip = this.textOf(data['ip'], '--');
+    this.country = this.textOf(data['country'], '未知');
+    this.countryCode = this.textOf(data['country_code'], '');
+    const connection = this.jsonObj(data['connection']);
+    let isp = this.textOf(data['isp'], '');
+    if (isp.length === 0 && connection !== null) {
+      isp = this.textOf(connection['isp'], this.textOf(connection['org'], ''));
+    }
+    if (isp.length === 0) {
+      isp = this.textOf(data['organization_name'], this.textOf(data['organization'], '--'));
+    }
+    this.isp = isp;
+    let org = this.textOf(data['asn_organization'], '');
+    if (org.length === 0 && connection !== null) {
+      org = this.textOf(connection['org'], '');
+    }
+    if (org.length === 0) {
+      org = this.textOf(data['organization_name'], this.textOf(data['organization'], '--'));
+    }
+    this.org = org;
+    const city = this.textOf(data['city'], '');
+    const region = this.textOf(data['region'], '');
+    this.location = [this.country, region, city].filter((v: string): boolean => v.length > 0).join(' · ');
+    let timezone = this.textOf(data['timezone'], '');
+    if (timezone.length === 0) {
+      const tz = this.jsonObj(data['timezone']);
+      if (tz !== null) {
+        timezone = this.textOf(tz['id'], '');
+      }
+    }
+    this.timezone = timezone.length > 0 ? timezone : '--';
+    let asnText = '--';
+    const asn = data['asn'];
+    if (typeof asn === 'number' && (asn as number) > 0) {
+      asnText = `AS${asn as number}`;
+    } else if (connection !== null) {
+      const connectionAsn = connection['asn'];
+      if (typeof connectionAsn === 'number' && (connectionAsn as number) > 0) {
+        asnText = `AS${connectionAsn as number}`;
+      }
+    }
+    this.asn = asnText !== '--' ? asnText : this.org;
+    this.saveIpCache();
+  }
+
+  /** 严格判 object（ArkTS 里 typeof null === 'object'，必须单独挡掉） */
+  private jsonObj(value: Object | null | undefined): Record<string, Object | null> | null {
+    if (value === undefined || value === null || typeof value !== 'object') {
+      return null;
+    }
+    return value as Record<string, Object | null>;
   }
 
   private textOf(value: Object | null | undefined, fallback: string): string {
@@ -890,8 +1033,8 @@ struct TrayPanel {
       // 主界面是独立进程：通过公共事件让它 invalidate getClashMode/getRuntimeConfig。
       this.notifyMain();
       if (this.tunOn) {
-        this.lastIpFetch = 0;
-        this.fetchIp();
+        // 模式变了 → 节点出口跟着变；等代理链路切换完再拉，别立刻打
+        this.scheduleIpRefresh(1200);
       }
     }
   }
@@ -930,6 +1073,9 @@ struct TrayPanel {
    */
   private toggleTun(enabled: boolean): void {
     this.tunOn = enabled;
+    // TUN 切换 = 出口从直连变节点（或反过来）：内核重载要几秒，晚一点再拉 IP。
+    // （主进程执行完会推 TRAY_STATE，但那时 this.tunOn 已是目标值，检测不到变化。）
+    this.scheduleIpRefresh(2500);
     try {
       // publish 没有「字符串 data」的重载：第二个参数必须是 CommonEventPublishData，
       // 指令字符串放在 .data 里（EntryAbility 侧读 CommonEventData.data）
