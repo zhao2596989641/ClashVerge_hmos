@@ -39,7 +39,8 @@
 
 | ID | 优先级 | 状态 | Owner | 任务 | 验收标准 | 依赖 | 关联 |
 |---|---|---|---|---|---|---|---|
-| UP-001 | P1 | ⛔ 阻塞 | upstream | 把当前 24 文件前端补丁重跑到上游 `8d242b57` | 输出「干净 / 冲突 / 需 ArkTS 适配」三类清单；冲突文件逐个给处理建议 | BUG-006 | — |
+| UP-000 | P1 | ✅ 已完成 | upstream | 上游更新评估（2026-12-06）：上游 `c6ef6771`，累计领先 110 提交 / 35 碰前端 | 输出 [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md)：用户可见变更 23 条 + 实现方案 + 分批建议 + 待核验 Q2/Q3b/Q4/Q5/Q6/Q7/Q8 | — | — |
+| UP-001 | P1 | 🔧 进行中 | bugfix | 核验评估稿的 7 个待确认问题（Q2–Q8） | 每个问题给出结论 + 依据；Q3b（`/configs` 的 authentication 形态）和 Q4（`maxLimit` 是否支持）优先 | UP-000 | [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md) §8 |
 | UP-002 | P1 | ⛔ 阻塞 | upstream | 评估上游自 `b3da333b` 以来的新功能 | 每项给出「跟 / 不跟 / 平台不适用」+ 理由 + 需要的 ArkTS 改动 | UP-001 | — |
 | UP-003 | P1 | ⛔ 阻塞 | upstream | 与主人确认同步策略（整包 rebase vs 选择性回移） | 主人拍板并写进 [UPSTREAM.md](UPSTREAM.md) 决策记录 | UP-001、UP-002 | — |
 | UP-004 | P2 | ⛔ 阻塞 | upstream | 执行同步并出 HAP | 前端构建 + HAP 构建通过；真机验证清单交接 | UP-003 | — |
