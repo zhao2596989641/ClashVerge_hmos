@@ -288,3 +288,30 @@
 - 验证：HAP 编译 ✅ `76,091,519 B`（2026-12-04 00:11，md5 f84d8d51…）；
   **真机 ❓**（本次改动需主人实测：切 TUN / 切节点 / 切模式后打开面板看 IP 是否跟手）。
 - 日志判据：面板日志会出现 `node changed ... refresh ip`；hilog `[TrayPanel]`。
+
+## 2026-12-07 13:20 · 上游跟进交接的核对回执（不改代码）
+
+- 背景：upstream 对话出了 `HANDOFF-UPSTREAM-2026-12-07.md`（813 行，A/B/C/D 分批），
+  主人要求按代码与 API 实际验证后写回执，**代码交给主对话**。
+- 核对方式：全静态。`diff -rq`、`git diff --name-status`、`cmp`、读 mihomo Go 源码、
+  读 HarmonyOS SDK `.d.ts`、跑 `tsc --noEmit`、MCP 查 HTTP/代理相关文档。**未跑真机、未改一行产品代码**。
+- 产出：[HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md)；
+  讨论板 3 项已答复（[UPSTREAM-DISCUSSION.md](UPSTREAM-DISCUSSION.md)）。
+- 关键结论（4 条阻断）：
+  1. **批次 A 漏 53 个文件**：真实「上游改、我们没改」是 79 代码 + 39 locale = 118 个，交接只列 26 个。
+     照做会编译不过（`connection-table.tsx` import 的 `connection-row-view` /
+     `connection-relative-time` / `use-local-storage` 都不存在）。
+  2. **`useProxiesData(true)` 那条是错的**：上游默认就是 `true`，且我们树里还没这个参数；
+     交接「不传会停止 15s 轮询」是反的（传 `false` 才停）。
+  3. **C1(c) 结论要反过来**：mihomo `component/auth` 的 `Users()` **只返回用户名**，
+     `/configs.authentication` 是 `["user"]` 不是 `["user:pass"]`；
+     且 `connection.HttpProxy` 自 API 12 就有 `username`/`password`，
+     **不需要手拼 `Proxy-Authorization`**。
+  4. **D1 校验不用改 Go**：前端已有 `js-yaml`（5.5.0，7 处在用，报错文本正好覆盖缩进/重复键），
+     校验放前端预检 + `.bak` 兜底 + 「保存后 reload 失败回滚」即可。
+- 其它修正：§3.1 里 `use-head-state.ts` 上游根本没有（真实路径在 `components/proxy/`）、
+  `utils/noop.ts` 零改动；`bindings.ts` 冲突集 16 个一个不差（这节可放心）；
+  `localStorage` 会因本地服务端口漂移而丢（**新发现，交接没提**）。
+- 验证：文档自查 + 数字复核（140/43/97、31、22、118/39/79、26/53 全部可复现）；
+  `tsc --noEmit` 基线 32 error（24 个是 `tauri-plugin-mihomo-api` 模块解析，属环境既有）。
+- 交接：upstream 对话按回执 §1 修完 4 条再开工；真机两项（`36210da` / `d067e29`）建议先验收。

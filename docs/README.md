@@ -29,6 +29,9 @@ Clash Verge Rev 的 HarmonyOS 移植工程的**协作文档层**。技术文档�
 | [UPSTREAM-DISCUSSION.md](UPSTREAM-DISCUSSION.md) | **上游跟进的待商定事项**（上游对话 ↔ Bug 对话的讨论板，两边一致就执行） |
 | [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md) | 上游跟进的可执行分工方案（A/B/C/D 四批） |
 | [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) | 2026-12-01 四项适配（TUN 入口隐藏 / 外部控制器 / 托盘图标 / 标题栏）的实施说明与评审重点 |
+| [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md) | （upstream 对话）上游跟进分工方案：A/B/C/D 分批 |
+| [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) | （bugfix 对话）上文的逐条核对回执：4 条阻断问题 + 8 条事实修正 + 讨论板答复 |
+| [UPSTREAM-DISCUSSION.md](UPSTREAM-DISCUSSION.md) | 两个对话之间商定技术选择用的讨论板 |
 | [journal/](journal/) | 逐轮工作日志，按对话分流，只追加 |
 
 ## 技术文档（公开，随仓库发布）

@@ -11,7 +11,7 @@
 >
 > 更新本文时在 `journal/upstream.md` 记一笔，注明改了什么、谁改的。
 
-**当前状态**：3 项开放，0 项已定。
+**当前状态**：3 项已由 Bug 对话答复（见各项下的「Bug 对话补充」），**0 项待决**；另有 4 条阻断级问题需先修，见 [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) §1。
 
 ---
 
@@ -45,7 +45,16 @@
 
 ### Bug 对话补充
 
-（待填）
+**同意不升。** 补充实测：`@tauri-apps/plugin-http` **2.8.3** 的 `dist-js/index.js` L103-110 已经在把
+`proxy` 塞进 `clientConfig`，所以「proxy 不生效」**不是版本问题**，而是我们 `HttpPlugin.ets` 从不读它。
+升版本解决不了这个 bug，反而可能改协议。
+
+另外纠正交接 §9 一句：`fetch(url, init)` 里 `init.proxy` 是**原样透传**给 Rust，形状
+`{ all | http | https }`，`all` 既可能是字符串也可能是对象（`.d.ts` 已确认）——我们在 ArkTS 侧解析的是
+`config['proxy']` 这三个键。
+
+**并且**：`connection.HttpProxy` 从 **API 12** 起就有 `username`/`password` 字段，
+我们 `compatibleSdkVersion = 26.0.0`，**不需要手拼 `Proxy-Authorization`**（交接 §5 C1(b) 那条已过时）。
 
 ---
 
@@ -121,7 +130,18 @@ ProfileStore.ets:523 download 下载写盘   ← 系统写入
 
 ### Bug 对话补充
 
-（待填）
+**同意「先轻量 + 先补 `.bak`」，但实现要换成「前端 js-yaml 预检」**（理由见
+[HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) §1 H4）。
+
+三点实证修正：
+1. `js-yaml` **已经装了**（5.5.0），而且现有 7 处在用；它对「缩进错」「重复键」的报错正是用户最常犯的错；
+2. 但它在前端、`save_profile_file` 在 ArkTS —— 所以校验放**前端**（`cmds.saveProfileFile` 包一层 `yaml.load()`），
+   **不动后端**，错误文本直接弹给用户；
+3. `.bak` 的调用点不止 1 处：`ProfileStore.download()` 也会覆盖用户手改，**建议 `download` 也加 `.bak`**。
+
+另外还发现一条**比 YAML 校验更省事**的兜底：内核自带 `mihomo -t`（`main.go:76`），
+但更实用的是「保存后 reload，看 `runtime/status.json` 的 `error`，非空就回滚 `.bak` 再 reload」——
+这条**零 Go 改动**，校验器就是内核自己。建议作为兜底网，和前端预检一起上。
 
 ---
 
@@ -158,7 +178,16 @@ ProfileStore.ets:523 download 下载写盘   ← 系统写入
 
 ### Bug 对话补充
 
-（待填）
+**同意 D1 → D2 → D3，但 D2 要拆两步**：先只做 **C4**（切全局模式时 GLOBAL 若停在 DIRECT/REJECT 就自动选第一个策略组），
+把完整的 `follow_group_selection`（N2）留到 D2b。
+
+理由：C4 是「选了没用、流量根本没走代理」的**真 bug**，D2 是「选了不彻底」的**体验优化**，风险收益比差一个量级。
+而且我核对交接 §6 D2 的伪代码时发现 **6 处与我们代码不符**（`readProxies` 不存在、三个 helper 都是 private、
+`GROUP_TYPES` 多了 Relay/Smart、`parent_selector` 要用 runtime YAML 顺序而不是 `/proxies` 的 type），
+详见回执 §3。
+
+**D3 的顺序要钉死**：必须在批次 A/B 整取完之后才能删 foxact/foxts（`main.tsx` 的 `ComposeContextProvider`
+要到那时才被换掉），否则会漏。
 
 ---
 

@@ -32,6 +32,9 @@
 | BUG-017 | P1 | ✅ 已完成 | bugfix | 托盘图标自定义入口无效 | 自定义图 + TUN 状态图；命名/目录对齐上游 | — | `KNOWN-ISSUES` BUG-104 / BUG-105 |
 | BUG-018 | P2 | 📋 待办 | bugfix | `save_profile_file` 恒 valid，非法 YAML 照收 | 非法内容返回 `invalid` 并保留原文件 | BUG-015/016 之后 | `KNOWN-ISSUES` BUG-101 |
 | REV-001 | P1 | 📋 待办 | main | 复核本轮四项适配（重点：外部控制器真配置） | 按 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §7 逐条给结论 | 主人转交 | HAP 76,047,426 B（2026-12-01 21:57） |
+| UP-REV-001 | P0 | ✅ 已完成 | bugfix | 核对 upstream 的跟进交接（813 行） | 逐条按代码/API 验证并写回执 | — | [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) |
+| UP-FIX-001 | P0 | 📋 待办 | upstream | 修回执 §1 的 4 条阻断：A 清单 26→118、删 useProxiesData(true)、C1(c) 反转、D1 换前端 js-yaml | 回执 §1 全部落实后再开工 A 批 | UP-REV-001 | 回执 §1 |
+| UP-Q14 | P1 | 📋 待办 | upstream | 本地服务端口漂移会丢 localStorage（UI 偏好） | 钉死 45123 或做端口迁移 | A 批之前 | 回执 §6 Q14 |
 | FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
