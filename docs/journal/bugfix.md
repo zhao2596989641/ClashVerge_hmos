@@ -315,3 +315,13 @@
 - 验证：文档自查 + 数字复核（140/43/97、31、22、118/39/79、26/53 全部可复现）；
   `tsc --noEmit` 基线 32 error（24 个是 `tauri-plugin-mihomo-api` 模块解析，属环境既有）。
 - 交接：upstream 对话按回执 §1 修完 4 条再开工；真机两项（`36210da` / `d067e29`）建议先验收。
+
+## 2026-12-07 13:30 · 推送通道变更（GitHub 代理桥失效，改直连 443）
+
+- 现象：`node /tmp/http-connect.mjs` 的 CONNECT 能拿到 `200 Connection established`，
+  但紧接着 SSH 报 `kex_exchange_identification: Connection closed by remote host`，
+  三次重试都一样 → 代理出口对 `ssh.github.com:443` 有干扰。
+- 验证：**不走代理直连 `ssh.github.com:443` 可用**（`Hi zhao2596989641! You've successfully authenticated`），
+  已用它推上 `6621608`。
+- 文档：`docs/ENV.md` 新增 §5.3「首选直连」，原 CONNECT 桥方案降级为 §5.4 备用并标注失效。
+- 提醒：以后推 GitHub 先试直连；直连失败再回退桥。GitCode 仍可直连。

@@ -173,7 +173,23 @@ git remote -v
 git push gitcode main
 ```
 
-### 5.3 GitHub（SSH-over-443 + HTTP CONNECT 桥）
+### 5.3 GitHub（SSH-over-443）
+
+> ⚠️ **2026-12-07 更新**：代理桥（下面 5.3 的 CONNECT 方案）**当前已失效**：
+> CONNECT 能建立（200），但随后 SSH 握手被远端关闭（`kex_exchange_identification: Connection closed by remote host`）。
+> **直连 `ssh.github.com:443` 反而可用**（已实测认证成功并推送）。
+> 首选直连；直连不通时再试下面的桥。
+
+```bash
+# 首选（2026-12-07 实测可用）
+GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=accept-new -o BatchMode=yes -p 443' \
+  git push ssh://git@ssh.github.com:443/zhao2596989641/ClashVerge_hmos main
+```
+
+### 5.4 GitHub（备用：SSH-over-443 + HTTP CONNECT 桥）
+
+> 2026-12-07 起**不稳定/失效**，仅作为 5.3 直连不通行时的备选。
 
 GitHub 的 22 端口直连会断；`127.0.0.1:7890` 代理里 `github.com:22` 的 CONNECT 能建立但 SSH 会被断开。
 可用路径是 **`ssh.github.com:443`** + 一个把 HTTP CONNECT 转成裸 TCP 的小桥。
