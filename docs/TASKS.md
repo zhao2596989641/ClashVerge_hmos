@@ -13,6 +13,7 @@
 | DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 推送后两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认（后续文档提交已推进） | — | `64b98e7` `bc6fddb` `5fabf0c` |
 | DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（24 个文件；23 行，第 21 行含 en/zh 两份） | DOC-001 | `9f8450e` |
 | DOC-004 | P1 | ✅ 已完成 | main | 废弃 `.workbuddy/`，有价值内容并入 docs，其余删除 | 经验进 `LESSONS.md`；工具进 `scripts/imgtools/`；官方 skills 在 `ENV.md` 记录获取方式；目录已删 | — | 见 `journal/upstream.md` 2026-12-07 |
+| DOC-005 | P1 | ✅ 已完成 | main | 建上游讨论板：把 3 个技术选择改成双方商定，不再逐条问主人 | [UPSTREAM-DISCUSSION.md](UPSTREAM-DISCUSSION.md) 三项各有推荐+理由+待办；交接文档 §9.5 指向它 | — | — |
 | BUG-001 | P0 | ✅ 已完成（预核查） | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 结论已写入 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)：10 项代码已修待真机、12 项未修/部分修、C4/C8 低影响 | DOC-001 | — |
 | BUG-002 | P0 | ✅ 已完成（预核查） | bugfix | 核实 15 条「前端有调用、ArkTS 未注册」的命令是否构成用户可见死按钮 | 结论：15 条全部已注册（14 null noop + `get_pending_failures` 返回 `[]`），均被平台条件/无入口/事件不发挡住，无用户可见死按钮 | DOC-001 | — |
 | BUG-003 | P0 | 📋 待办 | bugfix + 主人 | 对 2026-11-26 最后 3 个提交做真机验证 | 按 [ENV.md](ENV.md) 判据逐项确认；缺失项标 ❓ | 主人装机 | `5fabf0c` |

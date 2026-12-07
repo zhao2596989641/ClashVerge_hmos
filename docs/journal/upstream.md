@@ -104,3 +104,25 @@
   - `docs/UPSTREAM.md` 的基线数字（110 提交）已是最新，无需再改。
 - 交接：Bug 对话从 `docs/HANDOFF-UPSTREAM-2026-12-07.md` 读起，
   先回 §8 的 Q2/Q3b/Q5/Q6/Q8（Q4 已由本轮文档核实：API 23+ 默认 50 MB，够用）。
+
+## 2026-12-07 12:50 · 建讨论板：技术选择改成双方商定
+
+- 目标：主人说「这些我不是很清楚，按能跟就跟，你俩商量着来」——
+  即**技术细节不要逐条问他**，由我和 Bug 对话定。
+- 结论：
+  - 之前我在对话末尾问主人的 3 件事（plugin-http 升不升 / YAML 检查走哪条路 / 三个大功能顺序），
+    全部改成讨论板里的「我推荐 + 理由 + 需要对方做什么」，两边一致就执行。
+  - 顺手核实了一条**硬伤**：`ProfileStore.writeContent()` 用的是 `FsUtil.writeText`（不备份），
+    而不是 `writeTextSafely`（带 `.bak`）。所以**用户手改订阅 YAML 时没有任何备份**，
+    改坏了原件就没了。其他配置（profiles.json / verge.json）都有备份，唯独最容易被改坏的没有。
+  - 调用点只有 1 处是用户手写（`AppBridge.ets:2100 save_profile_file`），
+    其余 4 处是系统写入 → 建议 `writeContent(uid, content, safe = false)` 加参数，只让用户路径传 `true`。
+- 改动：
+  - 新增 `docs/UPSTREAM-DISCUSSION.md`（讨论板，3 项开放 / 0 项已定）；
+  - `HANDOFF-UPSTREAM-2026-12-07.md` 新增 §9.5 指向讨论板，并写清升级给主人的三条标准；
+  - `README.md` 导航补两行；`TASKS.md` 新增 `DOC-005`。
+- 验证：`writeContent` / `writeTextSafely` 源码逐行核对；5 个调用点全部列出；
+  docs 相对链接 0 缺失。
+- 未做 / 阻塞：三项等 Bug 对话在讨论板回填意见；**本轮仍未改任何业务代码**。
+- 交接：Bug 对话先读 `HANDOFF-UPSTREAM-2026-12-07.md`，再看 `UPSTREAM-DISCUSSION.md` 三项，
+  能定的直接定，不能定的写理由。
