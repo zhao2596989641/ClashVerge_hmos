@@ -92,6 +92,32 @@ strings entry/libs/arm64-v8a/libclash_core.so | grep -c 'bridge/enhance'   # 确
 
 ## 4. 日志与判据
 
+### 4.0 一键收集日志（主机侧，2026-12-07 重做）
+
+> 真机出问题时，在你自己的终端里跑（hdc 需要用户域权限，DSH 沙箱连不上设备）：
+
+```bash
+cd codes/ClashVerge_OHOS
+sh scripts/gather-logs.sh                # 事后抓（hilog 环形缓冲只有 ~10 秒，基本抓不到应用日志）
+sh scripts/gather-logs.sh --start        # ⭐ 推荐：开始流式抓取
+# ... 正常复现问题（开关 TUN / 切订阅 / 测速 / 切节点）...
+sh scripts/gather-logs.sh --stop         # 停止 + 打包 → logs/export-<时间戳>.tar.gz
+```
+
+产出（打包前先看）：
+- `tun-trace.txt` —— TUN 全链路判据行汇总（**代理不通 / TUN 连不上先看它**）
+- `crash-trace.txt` —— 闪退 vs 正常退出的判据汇总（faultlog + hilog 侧）
+- `hilog-app.txt` —— hilog 里本应用相关行
+- `app.log` / `core.log` —— 应用与内核日志（大文件只取尾部 2 MiB）
+- `runtime/*.json` —— 控制文件快照（内核 phase / VPN 状态）
+- `faultlog_*` —— 崩溃/冻屏原始堆栈
+- `in-app-export/` —— 应用内「导出日志」zip（已脱敏）
+
+安全边界：控制器密钥（core-secret.txt）、订阅原文、geo 数据、backups 一律**不拉**；
+拉回的配置文件跑 URI/密钥打码；hilog 未脱敏发送前自查。
+
+旧脚本 `export-logs.sh` 保留但已过时（没有流式模式，事后抓不到东西），不要再用于排障。
+
 真机日志在应用沙箱：
 
 ```
