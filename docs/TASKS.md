@@ -33,14 +33,12 @@
 | BUG-018 | P2 | 📋 待办 | bugfix | `save_profile_file` 恒 valid，非法 YAML 照收 | 非法内容返回 `invalid` 并保留原文件 | BUG-015/016 之后 | `KNOWN-ISSUES` BUG-101 |
 | REV-001 | P1 | 📋 待办 | main | 复核本轮四项适配（重点：外部控制器真配置） | 按 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §7 逐条给结论 | 主人转交 | HAP 76,047,426 B（2026-12-01 21:57） |
 | UP-REV-001 | P0 | ✅ 已完成 | bugfix | 核对 upstream 的跟进交接（813 行） | 逐条按代码/API 验证并写回执 | — | [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) |
-| UP-FIX-001 | P0 | 📋 待办 | upstream | 修回执 §1 的 4 条阻断：A 清单 26→118、删 useProxiesData(true)、C1(c) 反转、D1 换前端 js-yaml | 回执 §1 全部落实后再开工 A 批 | UP-REV-001 | 回执 §1 |
+| UP-FIX-001 | P0 | ✅ 已完成 | upstream+bugfix | 修回执 §1 的 4 条阻断：A 清单 26→118、删 useProxiesData(true)、C1(c) 反转、D1 换前端 js-yaml | H1 由 bugfix 脚本生成清单（批次 A 实际整取 114+3）；H2/H3/H4 见 `33dd5df` | UP-REV-001 | `33dd5df` `7e79c59` | 回执 §1 |
 | UP-Q14 | P1 | ✅ 已完成 | upstream | 本地服务端口漂移会丢 localStorage（UI 偏好） | 已由 33dd5df 钉死 45123 | — | 回执 §6 Q14 |
 | UP-A | P0 | ✅ 已完成 | bugfix | 批次 A：整取 114 M + 3 新增，删 delay.test.ts（清单按回执 §1 H1 脚本生成） | 与 target 差异只剩 22 冲突文件 + 我们独有 | — | journal 2026-12-07 17:55 |
 | UP-B | P0 | ✅ 已完成 | bugfix | 批次 B：手工合并 22 个冲突文件（以上游为底重放补丁） | 补丁抽查 12 项全过；tsc 0 error（基线 78→0） | — | 同上 |
 | UP-D3P | P1 | ✅ 已完成 | bugfix | D3 前置：删 foxact/foxts/compare-versions，加 tldts 7.6.4 | npm install 后 lock 干净；tldts chunk 已进 HAP | UP-B | package.json / package-lock.json |
-| UP-A | P0 | ✅ 已完成 | bugfix | 批次 A：整取 114 M + 3 A，删 delay.test.ts（脚本生成清单） | 与 target 差异只剩冲突文件 + 我们独有 | — | 见 journal 2026-12-07 17:55 |
-| UP-B | P0 | ✅ 已完成 | bugfix | 批次 B：手工合并 22 个冲突文件 | 补丁抽查 12 项全过；tsc 0 error | — | 同上 |
-| UP-D3P | P1 | ✅ 已完成 | bugfix | D3 前置：删 foxact/foxts/compare-versions + 加 tldts | npm install 后 lock 干净 | UP-B | package.json/package-lock |
+| UP-START | P0 | ✅ 已完成 | upstream | 冷启动前端数据 10s+ 空窗（主人反馈：订阅/节点/IP 要等 10 多秒） | 节点列表内核就绪后 1–2s 出现；IP 红色报错 ≤6s 自愈；真机复测通过 | — | `2b677c3` `7b3c9d1` |
 | FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
@@ -55,10 +53,8 @@
 | ID | 优先级 | 状态 | Owner | 任务 | 验收标准 | 依赖 | 关联 |
 |---|---|---|---|---|---|---|---|
 | UP-000 | P1 | ✅ 已完成 | upstream | 上游更新评估（2026-12-06）：上游 `c6ef6771`，累计领先 110 提交 / 35 碰前端 | 输出 [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md)：用户可见变更 23 条 + 实现方案 + 分批建议 + 待核验 Q2/Q3b/Q4/Q5/Q6/Q7/Q8 | — | — |
-| UP-001 | P1 | 🔧 进行中 | bugfix | 核验评估稿的待确认问题（Q2/Q3b/Q5/Q6/Q8） | 每个问题给出结论 + 依据；Q4 已核实（API 23+ 默认 50 MB，够用） | UP-000 | §8 |
+| UP-001 | P1 | ✅ 已完成 | bugfix | 核验评估稿的待确认问题（Q2/Q3b/Q5/Q6/Q8） | 结论与依据见 [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md)（4 阻断 + 8 事实修正） | UP-000 | 回执全文 |
 | UP-002 | P0 | ✅ 已完成 | upstream | 出可执行的上游跟进交接（按「能跟就跟」重定标准） | [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md)：A/B/C/D 四批分工 + 冲突裁决 + Q 清单 | UP-000 | — |
-| UP-A | P1 | 📋 待办 | bugfix | 批次 A：纯前端整取 23 文件 + 4 新文件 + 删 `delay.test.ts` | 前端构建通过；8 页面不白屏 | UP-001 | — |
-| UP-B | P1 | 📋 待办 | bugfix | 批次 B：手合 12 个冲突文件（delay / use-render-list / profile-item 等） | 全局模式仍为 GLOBAL+所有组；脚本提示、导出日志、检查更新三项补丁都在 | UP-A | — |
 | UP-C | P1 | 📋 待办 | bugfix | 批次 C：ArkTS 8 项（IP 卡片、4MiB、命名兜底、全局模式 DIRECT、GLOBAL 边界、Muse、延迟重测、更新弹窗） | 首页 IP 显示节点出口；超 4MiB 明确报错；全局模式不落 DIRECT | UP-B | — |
 | UP-D1 | P2 | 📋 待办 | upstream+bugfix | D1：连接详情配规则（含 `save_profile_file` 校验前置） | 从连接详情能加域名/进程/IP 规则并生效 | UP-C | — |
 | UP-D2 | P2 | 📋 待办 | upstream | D2：选节点自动跟随父 select 组 | 规则模式在 url-test 组选节点后父组自动切过去 | UP-C | — |
