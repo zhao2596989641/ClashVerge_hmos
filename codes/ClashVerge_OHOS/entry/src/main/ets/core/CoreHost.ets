@@ -245,6 +245,49 @@ export class CoreHost {
     }
   }
 
+  /**
+   * 下发 reload 并**等到子进程真正处理完**，返回错误文本（空 = 成功）。
+   *
+   * ⚠️ 不能用 `waitReady`：内核子进程的 `childReady` 一旦置 true 就不再变化，
+   * `waitReady` 第一判据就是 `ready` → reload 前读到的就是旧 ready，会立即"成功"，
+   * 完全看不到 load-failed（P0，见 HANDOFF-UPSTREAM-REPLY 抽查问题 1）。
+   *
+   * 这里改用 status.json 的 `config` 字段做握手：子进程 load 成功后会把
+   * `childConfig` 置为本次的 path（child.go:161）；失败则写 phase=load-failed + error。
+   * 所以：下发 → 记住旧 config → 轮询直到 (config == path) 或 (phase 含 failed) 或超时。
+   *
+   * 心跳 freshness：status() 只保证 updatedAt>0，这里额外要求 5s 内的心跳，
+   * 避免内核进程已死时永远轮询。
+   */
+  static async applyConfigAndWait(profilePath: string, timeoutMs: number = 15000): Promise<string> {
+    if (profilePath.length === 0) {
+      return 'empty profile path';
+    }
+    const before = CoreHost.status();
+    const beforeConfig = before === null ? '' : before.config;
+    CoreHost.applyConfig(profilePath);
+    const started = Date.now();
+    while (true) {
+      await CoreHost.sleep(200);
+      const st = CoreHost.status();
+      // 心跳停更 >5s：子进程没了（或挂起），不能继续等
+      if (st === null || st.updatedAt <= 0 || Date.now() - st.updatedAt > 5000) {
+        return 'core child status stale (process may have exited)';
+      }
+      // load 成功：config 字段更新为本次路径
+      if (st.config === profilePath && st.config !== beforeConfig) {
+        return '';
+      }
+      // load 失败：phase=load-failed / tun-start-failed，error 带内核原文
+      if (st.phase.indexOf('failed') >= 0 && st.error.length > 0) {
+        return st.error;
+      }
+      if (Date.now() - started >= timeoutMs) {
+        return `reload not confirmed after ${Date.now() - started}ms (config=${st.config}, phase=${st.phase})`;
+      }
+    }
+  }
+
   /** 把配置下发给子进程（写 reload.json，seq 递增） */
   static applyConfig(profilePath: string): void {
     if (profilePath.length === 0 || profilePath === CoreHost.sentConfig) {

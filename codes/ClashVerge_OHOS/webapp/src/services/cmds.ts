@@ -73,13 +73,17 @@ export async function readProfileFile(index: string) {
   return commands.readProfileFile(index)
 }
 
-export async function saveProfileFile(index: string, fileData: string) {
+export async function saveProfileFile(
+  index: string,
+  fileData: string,
+  options?: { isScript?: boolean },
+) {
   // 前端预检：用 js-yaml 把语法错误挡在写入之前（ArkTS 侧没有 YAML 解析器）。
   // 规则/节点/代理组编辑器与订阅 Monaco 共用这条路径；后端 save_profile_file 另有
   // "reload 后看内核报错 + 回滚 .bak" 的兜底（校验器就是内核自己）。
-  // Script 伴生文件（*.js）不是 YAML，跳过预检。
-  const trimmed = fileData.trim()
-  if (trimmed.length > 0 && !trimmed.endsWith('.js')) {
+  // Script 是 JS 不是 YAML：调用方（profile-more/profile-item 的 script handler）
+  // 显式传 isScript: true 跳过预检——用内容判断 .js 后缀不可靠（抽查问题 7）。
+  if (options?.isScript !== true) {
     // js-yaml 的 message 自带行列号，直接抛给 mutate 的错误提示
     load(fileData)
   }

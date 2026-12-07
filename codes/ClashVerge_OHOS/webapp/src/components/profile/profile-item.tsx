@@ -634,7 +634,7 @@ const ProfileItemBase = (props: ProfileItemProps) => {
     const scriptUid = option?.script ?? ''
     const currentValue = scriptDocument.value
     const result = await mutate(
-      () => saveProfileFile(scriptUid, currentValue),
+      () => saveProfileFile(scriptUid, currentValue, { isScript: true }),
       {
         id: `save-profile-file:${scriptUid}`,
         errorNotice: false,

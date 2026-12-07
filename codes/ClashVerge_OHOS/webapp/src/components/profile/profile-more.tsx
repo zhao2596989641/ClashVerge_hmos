@@ -107,10 +107,13 @@ export const ProfileMore = (props: Props) => {
 
   const handleSave = useLockFn(async () => {
     const currentValue = document.value
-    const result = await mutate(() => saveProfileFile(id, currentValue), {
-      id: `save-profile-file:${id}`,
-      errorNotice: false,
-    })
+    const result = await mutate(
+      () => saveProfileFile(id, currentValue, { isScript: id === 'Script' }),
+      {
+        id: `save-profile-file:${id}`,
+        errorNotice: false,
+      },
+    )
     if (!(result.ok && result.value === true)) {
       await document.reload()
       return

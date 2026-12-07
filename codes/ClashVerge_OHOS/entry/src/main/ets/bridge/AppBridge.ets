@@ -1271,14 +1271,15 @@ export class AppBridge {
   private static async reloadAndCheck(verge: VergeConfig | null = null): Promise<string> {
     const cfg = verge === null ? AppBridge.verge : verge;
     if (cfg === null) {
-      return 'verge config unavailable';
+      // 语义区别：这不是「YAML 非法」，不该触发回滚。用独立状态告知调用方。
+      return 'SKIP:verge config unavailable';
     }
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
     const path = RuntimeConfig.write(ControllerInfo.getSecret(), cfg, content);
-    CoreHost.forceApplyConfig(path);
-    // waitReady 会轮询 status.json；内核 load 失败会写 phase=load-failed + error
-    const error = await CoreHost.waitReady(15000);
+    // applyConfigAndWait 用 status.json 的 config 字段做握手，能真正等到
+    // load 成功/失败；waitReady 会立即返回旧 ready，看不到 load-failed（P0）。
+    const error = await CoreHost.applyConfigAndWait(path, 15000);
     return error;
   }
 
@@ -2196,13 +2197,24 @@ export class AppBridge {
       }
 
       // ⑤ 内核拒绝 → 回滚 .bak + 再 reload 一次恢复原状
+      if (error.startsWith('SKIP:')) {
+        // 配置层没就绪，跟 YAML 对错无关：不回滚也不报 invalid，
+        // 内容已 safe 写盘（有 .bak），等配置可用后自然生效。
+        Log.w('Profiles', `save_profile_file: reload skipped (${error.slice(5)})`);
+        AppBridge.touchProfileUpdated(uid);
+        return AppBridge.validationOutcome('valid', '');
+      }
       Log.w('Profiles', `save_profile_file rejected by core, rolling back: ${error}`);
       const restored = ProfileStore.restoreContentBackup(uid);
       if (restored) {
         await AppBridge.reloadAndCheck();
-      } else {
-        // 没有备份（首次写入就失败）：把原文写回（原文就是空/默认模板）
+      } else if (previous.length > 0) {
+        // 无备份但有原文：写回原文
         ProfileStore.writeContent(uid, previous);
+        await AppBridge.reloadAndCheck();
+      } else {
+        // 无备份且原文件不存在（首次写入失败）：按上游 restore_original 语义删除
+        FsUtil.remove(ProfileStore.filePath(uid));
         await AppBridge.reloadAndCheck();
       }
       return AppBridge.validationOutcome('invalid', error);
