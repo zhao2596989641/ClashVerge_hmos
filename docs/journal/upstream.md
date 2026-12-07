@@ -160,3 +160,34 @@
   C1(c) 改 `HttpProxy.username/password` + 从 `get_runtime_yaml` 反查密码（`get_runtime_yaml` 已有，`cmds.getRuntimeYaml` 存在但无人调用）；
   D2 拆两步：先 C4（GLOBAL 离 DIRECT，`clash.rs:leave_default_global_exit` 的语义，ArkTS 侧实现）再 D2b（完整 follow_group_selection）。
 - 文档：讨论板标「3 项已商定 + 裁定摘要」；交接文档顶部加修正横幅指向回执。
+
+## 2026-12-07 15:45 · 第三方抽查揪出 P0，已修复（e03f7da）
+
+- 目标：audit-verify 独立抽查回执结论 + 我的 33dd5df 实现，防止"验证者和实现者都是我"的盲区。
+- 抽查结论：
+  - 回执 4 条阻断、H1 分类数字（115/22/3）、H3 三层证据、HttpProxy @since 12、
+    Q14 端口漂移——**全部独立成立**（第三方用同样的脚本/源码/SDK 路径复算）；
+  - 但发现我 33dd5df 的实现有 **1 个 P0 + 若干语义 bug**。
+- P0（已修）：`reloadAndCheck` **永远看不到内核 load 失败**。
+  - 根因：child.go:283 的 `childReady` 置 true 后不再变化，reload 失败只写
+    `phase=load-failed`；而 `waitReady` 第一判据就是 `ready` → reload 前读到旧 ready
+    立即返回成功。我的"内核校验"链路实际失效，语义级错误照样假成功。
+  - 修法：`CoreHost.applyConfigAndWait`——用 status.json 的 `config` 字段做握手
+    （子进程 load 成功才把 childConfig 置为本次 path，child.go:161），轮询到
+    config==path 即成功；phase 含 failed 即失败；外加心跳 >5s 判进程死亡。
+- 其余修复（同提交）：
+  - `reloadAndCheck` 返回 `SKIP:` 前缀区分「配置未就绪」（不回滚）与「内核拒绝」（回滚）；
+  - 回滚分支对齐上游 restore_original：无备份且原文为空时**删除文件**（原来留空文件）；
+  - 前端 `.js` 内容后缀判断不可靠 → `saveProfileFile` 加显式 `isScript` 参数，
+    两处 script 调用点传 true。
+- 记录但未改（与上游合并无冲突，等 bugfix 批次顺带）：
+  - `touchProfileUpdated` 会顺延 remote 订阅自动更新倒计时（上游同样 updated=now，可接受）；
+  - `profileAffectsRuntime` 与上游 validator 语义差异（上游每个文件都跑 CoreConfigValidator）；
+  - Q14 残留：老版本已漂到 45124 的用户，旧 origin 的 localStorage 不会自动迁移；
+  - LocalServer fallback 分支为死路径（唯一调用方传 0）；LESSONS §3.10 引用不存在。
+- 验证：vite build ✅（2m12s）；HAP ✅ `76,109,706 B`（15:42）；
+  推送并活查两远端 `e03f7da` ✅（gitcode 第一次被断连，重试成功）。
+- 未做 / 阻塞：批次 A/B 前端整取与手合仍未开始（Bug 对话按回执用脚本生成清单开工）；
+  真机 ❓ 清单在 33dd5df 提交信息里。
+- 交接：P0 修复后，A' 校验链路（js-yaml 语法预检 → safe 写盘 → affectsRuntime 判定 →
+  applyConfigAndWait 握手 → 失败回滚）才算真正闭环。
