@@ -206,8 +206,23 @@ git push gitcode main
 > **直连 `ssh.github.com:443` 反而可用**（已实测认证成功并推送）。
 > 首选直连；直连不通时再试下面的桥。
 
+> ⚠️ **2026-12-07 晚补充**：ssh 命令默认**不读 `~/.ssh/config`** 时（本沙箱 dsh HOME 下
+> `Bad owner or permissions` 或干脆不加载），两种修法：
+>
+> 1. 写 `$HOME/.ssh/config` 并 `chmod 600`（21:19 实测生效，此后 `git push origin` 直接可用）：
+>    ```
+>    Host github.com
+>      HostName ssh.github.com
+>      Port 443
+>      User git
+>      IdentityFile /storage/Users/currentUser/.ssh/id_ed25519
+>      IdentitiesOnly yes
+>    ```
+>    注意私钥真实位置在 `/storage/Users/currentUser/.ssh/`（dsh HOME 下没有 `.ssh`）。
+> 2. 或每次显式 `GIT_SSH_COMMAND`（下面的通用写法）。
+
 ```bash
-# 首选（2026-12-07 实测可用）
+# 首选（2026-12-07 实测可用；config 已配置后直接 git push origin 即可）
 GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes \
   -o StrictHostKeyChecking=accept-new -o BatchMode=yes -p 443' \
   git push ssh://git@ssh.github.com:443/zhao2596989641/ClashVerge_hmos main
