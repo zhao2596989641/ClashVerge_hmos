@@ -432,6 +432,12 @@ function useIPInfo() {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     retry: 1,
-    retryDelay: 30_000,
+    // SWR's errorRetryInterval is a fixed wait, not a poll: retry: 1 with a
+    // long delay leaves a cold-start failure stuck until manual refresh.
+    // Keep the single background retry, then let the fast poll below recover.
+    retryDelay: 5_000,
+    // Poll only while the previous attempt failed; 5s until the card shows
+    // real data, then the in-card countdown drives the normal 300s refresh.
+    refetchInterval: (latest: unknown) => (latest ? 0 : 5_000),
   })
 }

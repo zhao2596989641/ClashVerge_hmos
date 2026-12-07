@@ -591,6 +591,15 @@ export class AppBridge {
       return;
     }
     Log.i('CoreHost', 'boot ok: controller + mixed-port ready');
+    // 前端首波 getProxyView/getBaseConfig 大概率打在内核监听之前（冷启动竞态，
+    // app.log 12:25:47 一带：前端查询 47.2s 失败、内核 47.7s 才 listening），
+    // SWR 重试 3 次约 1 秒内打完，之后只能等 15s 轮询 → 用户看 10s+ 空数据。
+    // 上游 Tauri 在内核起来后会发事件，这里对齐：就绪即广播一次全量刷新。
+    const readyBridge = AppBridge.activeBridge;
+    if (readyBridge !== null) {
+      const readyPayload: Record<string, Object | null> = {};
+      readyBridge.emit('verge://refresh-clash-config', readyPayload);
+    }
     AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
     ProfileStore.defaultProxyPort = verge.getNumber('verge_mixed_port', 7890);
     // 冷启动后内核里的分组选择是订阅默认值：把上次手选的节点回放回去
@@ -2561,7 +2570,9 @@ export class AppBridge {
     const view: Record<string, Object | null> = {};
     view['schemaVersion'] = 1;
     view['orderSource'] = 'runtime';
-    view['providerState'] = 'ready';
+    // 'unavailable'：内核没起来/没应答。前端看到这个标记会进入 1s 快重试，
+    // 而不是干等 15s 轮询（冷启动节点列表 10s+ 空窗的主因之一）。
+    view['providerState'] = 'unavailable';
     view['global'] = null;
     view['direct'] = 'DIRECT';
     const groups: Record<string, Object | null>[] = [];

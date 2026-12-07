@@ -40,3 +40,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.swp
+
+# vite/vitest 本地缓存（误入 git 的教训见 journal 2026-12-07）
+codes/ClashVerge_OHOS/webapp/src/node_modules/

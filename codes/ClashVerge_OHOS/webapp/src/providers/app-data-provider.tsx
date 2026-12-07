@@ -59,6 +59,21 @@ export const AppDataProvider = ({
     return () => setProxyViewConsumers((count) => count - 1)
   }, [])
 
+  // 冷启动窗口：首波查询可能打在内核监听之前，失败/不可用态下 15s 轮询太慢
+  // （节点列表 10s+ 空窗的主因）。SWR 支持函数式 refreshInterval（传入最新
+  // data 决定下一次轮询间隔）：错误或后端标记 unavailable 时 1s 快重试，
+  // 数据就绪后回到 15s 常规节奏；没有消费者时停止轮询。
+  // 声明在 useQuery 之前，避免 refetchInterval 引用未初始化的 const。
+  const refetchIntervalProxyView = useCallback(
+    (latestData: unknown) => {
+      const view = latestData as { providerState?: string } | undefined
+      if (proxyViewConsumers === 0) return 0
+      if (view?.providerState === 'unavailable') return 1000
+      return 15000
+    },
+    [proxyViewConsumers],
+  )
+
   const {
     data: proxyView,
     error: proxyViewError,
@@ -67,7 +82,7 @@ export const AppDataProvider = ({
   } = useQuery({
     queryKey: ['getProxyView'],
     queryFn: getProxyView,
-    refetchInterval: proxyViewConsumers > 0 ? 15000 : false,
+    refetchInterval: refetchIntervalProxyView,
     refetchIntervalInBackground: false,
     ...TQ_MIHOMO,
   })

@@ -19,7 +19,8 @@ type QueryOptions<T> = {
   staleTime?: number
   retry?: number | false
   retryDelay?: number
-  refetchInterval?: number | false
+  /** SWR passes the latest data, so a function can poll faster on error. */
+  refetchInterval?: number | false | ((latestData: unknown) => number)
   refetchIntervalInBackground?: boolean
   revalidateOnMount?: boolean
   refetchOnWindowFocus?: boolean
@@ -96,7 +97,10 @@ export function useQuery<T>(options: QueryOptions<T>): QueryResult<T> {
     revalidateOnFocus: refetchOnWindowFocus,
     revalidateOnMount,
     revalidateOnReconnect: refetchOnReconnect,
-    refreshInterval: refetchInterval || 0,
+    refreshInterval:
+      typeof refetchInterval === 'function'
+        ? (refetchInterval as (latestData: unknown) => number)
+        : refetchInterval || 0,
     refreshWhenHidden: refetchIntervalInBackground ?? false,
   })
 

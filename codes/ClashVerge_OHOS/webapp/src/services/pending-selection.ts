@@ -26,7 +26,9 @@ export function setPendingSelection(group: string, name: string): void {
   pending.set(group, { name, at })
   notify()
   // 兜底过期：内核那边一直没成功时，别让 UI 永远显示一个假选中
-  window.setTimeout(() => {
+  // globalThis.setTimeout：浏览器里等价 window.setTimeout，且 node 测试环境
+  // （vitest 默认 node env，无 window）也能跑 use-proxy-selection.test.ts
+  globalThis.setTimeout(() => {
     const current = pending.get(group)
     if (current && current.at === at) {
       pending.delete(group)

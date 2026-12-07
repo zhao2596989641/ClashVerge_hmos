@@ -191,3 +191,22 @@
   真机 ❓ 清单在 33dd5df 提交信息里。
 - 交接：P0 修复后，A' 校验链路（js-yaml 语法预检 → safe 写盘 → affectsRuntime 判定 →
   applyConfigAndWait 握手 → 失败回滚）才算真正闭环。
+
+## 2026-12-07 21:20 · 冷启动「10s+ 空数据」根因定位与修复
+
+- 目标：主人反馈冷启动要 10 多秒才能看到订阅/节点/IP 信息（gather-logs.sh 抓到完整现场）。
+- 日志还原（export-20261207-202624）：
+  - 进程孵化/UI/内核都不慢：appspawn 45.9s → onCreate 46.0 → 首帧 47.5 → 内核 REST 47.68 → boot ok 47.88，全程 ~1.9s；
+  - 真正的空窗在**前端数据自愈**：首波 /configs /proxies /rules 在 47.22 打出（内核 47.68 才监听），SWR `retry:3 + retryDelay:100ms` 约 1 秒内打完即放弃；
+  - `getProxyView` 轮询 15s 一次、且 `refetchIntervalInBackground:false`；IP 卡片 `staleTime:Infinity + retryDelay:30s`——首拉失败的卡片基本卡死到手动刷新；`verge://run-state-changed` 在 ArkTS 侧没有发射者，30s store 兜底轮询形同虚设 → 三者叠加 = 10s+ 空数据 + IP 红色报错。
+- 修复（5 文件，frontend 4 + ArkTS 1）：
+  - `AppBridge.bootCore()`：boot ok 后主动 emit `verge://refresh-clash-config`（对齐上游 Tauri 内核就绪发事件的行为）；
+  - `AppBridge.emptyProxyView()`：providerState 从恒 'ready' 改 'unavailable'（内核没起来/没应答时如实上报）；
+  - `app-data-provider`：proxyView 换 SWR 函数式 `refetchInterval`——错误或 unavailable 时 1s 快重试，就绪后回 15s 常规，无消费者停轮询（原 `proxyViewConsumers>0?15000:false` 语义保留）；
+  - `query-client.ts`：`refetchInterval` 类型放宽为 `number|false|fn(latestData)` 并透传 SWR；
+  - `ip-info-card`：`retryDelay` 30s→5s + 失败态 5s 轮询自救（成功后仍走卡片内 300s 倒计时）。
+- 顺手修：`pending-selection.ts` 的 `window.setTimeout` → `globalThis.setTimeout`（node 测试环境无 window，use-proxy-selection.test 历史必挂）。
+- 验证：tsc --noEmit ✅；vitest 9 文件 32/32 ✅；vite build ✅（rawfile 276 文件）；HAP ✅ `76,429,124 B`（21:16，md5 `97982c5f`）。
+- 预期效果：冷启动节点列表/订阅信息应在内核就绪后 1–2s 内出现（boot ok 即广播 + unavailable 1s 快重试双保险），IP 卡片红色报错最多 5–6s 自愈。
+- 未做：ArkTS 侧 run-state-changed 发射者仍缺（涉及 RunStateView 序列化，留给批次 C）；Motrix r48 式并行预热对本项目收益有限（孵化 0.13s + UI 2s 已达标）。
+- 交接：主人真机装 `97982c5f` 复测冷启动；bugfix 批次 C 顺带评估补 run-state 事件发射。
