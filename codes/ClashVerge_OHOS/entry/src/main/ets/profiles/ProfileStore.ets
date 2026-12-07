@@ -246,8 +246,36 @@ export class ProfileStore {
     return FsUtil.readText(ProfileStore.filePath(uid));
   }
 
-  static writeContent(uid: string, content: string): void {
-    FsUtil.writeText(ProfileStore.filePath(uid), content);
+  /**
+   * 写订阅 YAML 原文。
+   *
+   * ⚠️ `safe` 只在**会覆盖用户手改内容**的路径上为 true：
+   *   - `AppBridge.save_profile_file`（用户在 Monaco / 规则对话框里改完保存）
+   *   - `ProfileStore.download`（更新订阅会整份覆盖，用户本地手改会丢）
+   *
+   * 其余是系统生成（createCompanion / 全局 Merge 模板 / 切换 profile 写盘），
+   * 内容由我们生成、不存在"用户手改被覆盖"，加 .bak 只会堆垃圾文件。
+   *
+   * 为什么必须备份：订阅 YAML 是**唯一没有备份的用户数据**——
+   * profiles.json / verge.json 都走 writeTextSafely，唯独最容易被改坏的 YAML 走 writeText。
+   */
+  static writeContent(uid: string, content: string, safe: boolean = false): void {
+    const path = ProfileStore.filePath(uid);
+    if (safe) {
+      FsUtil.writeTextSafely(path, content);
+    } else {
+      FsUtil.writeText(path, content);
+    }
+  }
+
+  /** 回滚到上一次 `.bak`（校验失败时用）；返回是否拿到备份 */
+  static restoreContentBackup(uid: string): boolean {
+    const backup = FsUtil.readTextBackup(ProfileStore.filePath(uid));
+    if (backup.length === 0) {
+      return false;
+    }
+    FsUtil.writeText(ProfileStore.filePath(uid), backup);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -520,7 +548,8 @@ export class ProfileStore {
     if (result.body.trim().length === 0) {
       return 'empty response';
     }
-    ProfileStore.writeContent(item.uid, result.body);
+    // safe=true：更新订阅会整份覆盖，用户本地手改（规则/节点）会丢 → 留一份 .bak 可回滚
+    ProfileStore.writeContent(item.uid, result.body, true);
     item.updated = Math.floor(Date.now() / 1000);
     ProfileStore.save();
     return '';

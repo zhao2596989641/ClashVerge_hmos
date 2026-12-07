@@ -1,5 +1,6 @@
 import { Channel } from '@tauri-apps/api/core'
 import dayjs from 'dayjs'
+import { load } from 'js-yaml'
 
 import { showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
@@ -73,7 +74,22 @@ export async function readProfileFile(index: string) {
 }
 
 export async function saveProfileFile(index: string, fileData: string) {
-  return (await commands.saveProfileFile(index, fileData)).status === 'valid'
+  // 前端预检：用 js-yaml 把语法错误挡在写入之前（ArkTS 侧没有 YAML 解析器）。
+  // 规则/节点/代理组编辑器与订阅 Monaco 共用这条路径；后端 save_profile_file 另有
+  // "reload 后看内核报错 + 回滚 .bak" 的兜底（校验器就是内核自己）。
+  // Script 伴生文件（*.js）不是 YAML，跳过预检。
+  const trimmed = fileData.trim()
+  if (trimmed.length > 0 && !trimmed.endsWith('.js')) {
+    // js-yaml 的 message 自带行列号，直接抛给 mutate 的错误提示
+    load(fileData)
+  }
+  const outcome = await commands.saveProfileFile(index, fileData)
+  if (outcome.status !== 'valid') {
+    throw new Error(
+      outcome.status === 'invalid' ? outcome.message : 'save rejected',
+    )
+  }
+  return true
 }
 
 export async function importProfile(url: string, option?: IProfileOption) {

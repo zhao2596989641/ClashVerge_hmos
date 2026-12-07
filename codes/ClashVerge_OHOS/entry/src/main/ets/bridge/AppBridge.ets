@@ -1215,6 +1215,73 @@ export class AppBridge {
    * 写运行时配置；若 VPN 已在运行，则发重载信号让扩展进程重新 load + start_tun。
    * 这样"换订阅 / 改配置"不需要用户手动关再开。
    */
+  // ---------------- save_profile_file 的校验辅助 ----------------
+
+  /** 统一 ValidationOutcome 形状（对齐上游 Rust 的四态） */
+  private static validationOutcome(status: string, message: string): Record<string, Object | null> {
+    const outcome: Record<string, Object | null> = {};
+    outcome['status'] = status;
+    if (message.length > 0) {
+      outcome['message'] = message;
+    }
+    return outcome;
+  }
+
+  /**
+   * 该 uid 的文件改动是否需要 reload 内核。
+   *
+   * 上游 `profile_affects_runtime`：当前订阅本体，或它的 merge/script/rules/proxies/groups
+   * 伴生配置之一 → 影响运行时。其余（非当前订阅）只落盘、不重载。
+   */
+  private static profileAffectsRuntime(uid: string): boolean {
+    const current = ProfileStore.current();
+    if (current === null) {
+      return false;
+    }
+    if (current.uid === uid) {
+      return true;
+    }
+    const option = ProfileStore.optionOf(current);
+    const keys: string[] = ['merge', 'script', 'rules', 'proxies', 'groups'];
+    for (let i = 0; i < keys.length; i++) {
+      const companion = option[keys[i]];
+      if (typeof companion === 'string' && companion === uid) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** 更新订阅卡片的 updated 时间并落盘 */
+  private static touchProfileUpdated(uid: string): void {
+    BackupScheduler.noteChange();
+    const item = ProfileStore.find(uid);
+    if (item !== null) {
+      item.updated = Math.floor(Date.now() / 1000);
+      ProfileStore.save();
+    }
+  }
+
+  /**
+   * 把运行时配置重新下发给内核，并等它 load 完；返回错误文本（空 = 成功）。
+   *
+   * 这就是我们的"YAML 校验器"：内核用**它自己的**解析器解析，判定与运行完全一致，
+   * 比在前端或 ArkTS 里再写一套 YAML 校验可靠（见 HANDOFF-UPSTREAM-REPLY §1 H4）。
+   */
+  private static async reloadAndCheck(verge: VergeConfig | null = null): Promise<string> {
+    const cfg = verge === null ? AppBridge.verge : verge;
+    if (cfg === null) {
+      return 'verge config unavailable';
+    }
+    const current = ProfileStore.current();
+    const content = current === null ? '' : ProfileStore.readContent(current.uid);
+    const path = RuntimeConfig.write(ControllerInfo.getSecret(), cfg, content);
+    CoreHost.forceApplyConfig(path);
+    // waitReady 会轮询 status.json；内核 load 失败会写 phase=load-failed + error
+    const error = await CoreHost.waitReady(15000);
+    return error;
+  }
+
   private static async applyRuntime(verge: VergeConfig): Promise<string> {
     const current = ProfileStore.current();
     const content = current === null ? '' : ProfileStore.readContent(current.uid);
@@ -2096,18 +2163,49 @@ export class AppBridge {
     bridge.register('save_profile_file', async (args: Record<string, Object>): Promise<Object | null> => {
       const index = args['index'];
       const fileData = args['fileData'];
-      if (typeof index === 'string' && typeof fileData === 'string') {
-        ProfileStore.writeContent(index as string, fileData as string);
-        BackupScheduler.noteChange();
-        const item = ProfileStore.find(index as string);
-        if (item !== null) {
-          item.updated = Math.floor(Date.now() / 1000);
-          ProfileStore.save();
-        }
+      if (typeof index !== 'string' || typeof fileData !== 'string') {
+        return AppBridge.validationOutcome('invalid', '缺少 index 或 fileData');
       }
-      const outcome: Record<string, Object | null> = {};
-      outcome['status'] = 'valid';
-      return outcome;
+
+      // 语义：null 表示"只读不改"（上游 `Option<String> = None` 时直接返回 valid）
+      const uid = index as string;
+      const content = fileData as string;
+
+      // ① 文件内容与现有完全一致：不用写、不用 reload
+      const previous = ProfileStore.readContent(uid);
+      if (previous === content) {
+        return AppBridge.validationOutcome('valid', '');
+      }
+
+      // ② 写盘（safe=true → 先落 .bak，失败可回滚）
+      //    语法级校验交给前端（js-yaml，见 webapp/src/services/cmds.ts 的 saveProfileFile），
+      //    这里不再重复做一套 YAML 解析器。
+      ProfileStore.writeContent(uid, content, true);
+
+      // ③ 只有"影响运行时"的文件才需要 reload 验证：当前订阅本体 + 它的伴生配置
+      if (!AppBridge.profileAffectsRuntime(uid)) {
+        AppBridge.touchProfileUpdated(uid);
+        return AppBridge.validationOutcome('valid', '');
+      }
+
+      // ④ reload 后看内核有没有报错（校验器就是内核自己，100% 一致）
+      const error = await AppBridge.reloadAndCheck();
+      if (error.length === 0) {
+        AppBridge.touchProfileUpdated(uid);
+        return AppBridge.validationOutcome('valid', '');
+      }
+
+      // ⑤ 内核拒绝 → 回滚 .bak + 再 reload 一次恢复原状
+      Log.w('Profiles', `save_profile_file rejected by core, rolling back: ${error}`);
+      const restored = ProfileStore.restoreContentBackup(uid);
+      if (restored) {
+        await AppBridge.reloadAndCheck();
+      } else {
+        // 没有备份（首次写入就失败）：把原文写回（原文就是空/默认模板）
+        ProfileStore.writeContent(uid, previous);
+        await AppBridge.reloadAndCheck();
+      }
+      return AppBridge.validationOutcome('invalid', error);
     });
 
     bridge.register('create_profile', async (args: Record<string, Object>): Promise<Object | null> => {

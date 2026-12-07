@@ -90,7 +90,18 @@ export class LocalServer {
     return this.port;
   }
 
-  async start(preferredPort: number, attempts: number): Promise<number> {
+  /**
+   * 启动本地静态服务。
+   *
+   * ⚠️ **端口必须固定**：前端 origin 是 `http://127.0.0.1:<port>`，而 ArkWeb 的
+   * localStorage 按 **origin 隔离**（官方 `webview.WebStorage.getOrigins()` 就是按 origin 列出的）。
+   * 端口一旦漂移（45123 → 45124），origin 就变了 → **用户所有 UI 偏好（代理页折叠、
+   * 日志过滤、连接表列宽、以及 `use-local-storage` 存的一切）全部"消失"**。
+   *
+   * 所以这里**不再自动漂移**：首选端口绑定失败就直接报错，宁可启动失败也不要静默换 origin。
+   * 真要换端口时，必须同时做 localStorage 迁移（见 `docs/LESSONS.md` §3.10）。
+   */
+  async start(port: number, fallbackAttempts: number = 0): Promise<number> {
     const srv = socket.constructTCPSocketServerInstance();
     srv.on('connect', (conn: socket.TCPSocketConnection) => {
       this.onConnection(conn);
@@ -99,21 +110,34 @@ export class LocalServer {
       Log.e('Server', `server error: ${Log.err(err as Object)}`);
     });
 
-    let lastError: Object = new Error('listen failed');
-    for (let i = 0; i < attempts; i++) {
-      const candidate = preferredPort + i;
-      try {
-        await srv.listen({ address: '127.0.0.1', port: candidate, family: 1 });
-        this.server = srv;
-        this.port = candidate;
-        Log.i('Server', `listening on http://127.0.0.1:${candidate}`);
-        return candidate;
-      } catch (e) {
-        lastError = e as Object;
-        Log.w('Server', `listen ${candidate} failed: ${Log.err(e as Object)}`);
+    try {
+      await srv.listen({ address: '127.0.0.1', port: port, family: 1 });
+    } catch (e) {
+      // 只有一个端口可选时不要漂移：origin 变了会丢用户数据
+      if (fallbackAttempts <= 0) {
+        throw new Error(`cannot bind local server on port ${port}: ${Log.err(e as Object)}`);
       }
+      // 仅在显式要求时才尝试后续端口（会改变 origin，调用方自负数据迁移）
+      let lastError: Object = e as Object;
+      for (let i = 1; i <= fallbackAttempts; i++) {
+        const candidate = port + i;
+        try {
+          await srv.listen({ address: '127.0.0.1', port: candidate, family: 1 });
+          this.server = srv;
+          this.port = candidate;
+          Log.w('Server', `listening on FALLBACK port http://127.0.0.1:${candidate} (origin changed!)`);
+          return candidate;
+        } catch (e2) {
+          lastError = e2 as Object;
+          Log.w('Server', `listen ${candidate} failed: ${Log.err(e2 as Object)}`);
+        }
+      }
+      throw new Error(`cannot bind local server: ${Log.err(lastError)}`);
     }
-    throw new Error(`cannot bind local server: ${Log.err(lastError)}`);
+    this.server = srv;
+    this.port = port;
+    Log.i('Server', `listening on http://127.0.0.1:${port}`);
+    return port;
   }
 
   async stop(): Promise<void> {

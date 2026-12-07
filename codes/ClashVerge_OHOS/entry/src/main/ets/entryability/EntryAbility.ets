@@ -185,7 +185,8 @@ export default class EntryAbility extends UIAbility {
   private async prepareWebOrigin(windowStage: window.WindowStage): Promise<void> {
     try {
       const srv = new LocalServer(this.context.resourceManager, `${RAWFILE_WEB}/`);
-      const port = await srv.start(LOCAL_SERVER_PORT, 16);
+      // fallbackAttempts = 0：不漂移端口。origin 变化会清空 localStorage（见 LocalServer.start 注释）
+      const port = await srv.start(LOCAL_SERVER_PORT, 0);
       this.server = srv;
       WebOrigin.port = port;
       WebOrigin.url = `http://127.0.0.1:${port}/index.html`;
