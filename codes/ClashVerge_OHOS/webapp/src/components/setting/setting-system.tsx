@@ -1,8 +1,7 @@
 import { Box, Button } from '@mui/material'
-import React from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Switch, TooltipIcon } from '@/components/base'
+import { Switch, TooltipIcon, switchChangeValue } from '@/components/base'
 import ProxyControlSwitches from '@/components/shared/proxy-control-switches'
 import { useVerge } from '@/hooks/use-verge'
 import { openAutoStartSettings } from '@/services/cmds'
@@ -21,12 +20,8 @@ const SettingSystem = ({ onError }: Props) => {
 
   const { enable_silent_start } = verge ?? {}
 
-  const onSwitchFormat = (
-    _e: React.ChangeEvent<HTMLInputElement>,
-    value: boolean,
-  ) => value
   const onChangeData = (patch: Partial<IVergeConfig>) => {
-    mutateVerge({ ...verge, ...patch })
+    mutateVerge((prev) => ({ ...prev, ...patch }))
   }
 
   return (
@@ -79,7 +74,7 @@ const SettingSystem = ({ onError }: Props) => {
           value={enable_silent_start ?? false}
           valueProps="checked"
           onCatch={onError}
-          onFormat={onSwitchFormat}
+          onFormat={switchChangeValue}
           onChange={(e) => onChangeData({ enable_silent_start: e })}
           onGuard={(e) => patchVerge({ enable_silent_start: e })}
         >

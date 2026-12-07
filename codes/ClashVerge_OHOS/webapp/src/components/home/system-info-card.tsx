@@ -79,7 +79,7 @@ export const SystemInfoCard = () => {
     try {
       await openAutoStartSettings()
     } catch (err) {
-      console.error('打开系统开机自启设置失败:', err)
+      showNotice.error(err)
     }
   }, [])
 

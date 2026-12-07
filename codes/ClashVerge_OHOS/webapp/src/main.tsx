@@ -3,7 +3,6 @@ import './ohos/shim'
 import './assets/styles/index.scss'
 
 import { ResizeObserver } from '@juggle/resize-observer'
-import { ComposeContextProvider } from 'foxact/compose-context-provider'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
@@ -40,26 +39,24 @@ if (!container) {
 disableWebViewShortcuts()
 
 const initializeApp = (initialThemeMode: 'light' | 'dark') => {
-  const contexts = [
-    <ThemeModeProvider key="theme" initialState={initialThemeMode} />,
-    <AppStoreProvider key="app-store" />,
-    <UpdateStateProvider key="update" />,
-  ]
-
   const root = createRoot(container)
   root.render(
     <React.StrictMode>
-      <ComposeContextProvider contexts={contexts}>
-        <BaseErrorBoundary>
-          <SWRConfig value={swrConfig}>
-            <WindowProvider>
-              <AppDataProvider>
-                <RouterProvider router={router} />
-              </AppDataProvider>
-            </WindowProvider>
-          </SWRConfig>
-        </BaseErrorBoundary>
-      </ComposeContextProvider>
+      <ThemeModeProvider initialState={initialThemeMode}>
+        <AppStoreProvider>
+          <UpdateStateProvider>
+            <BaseErrorBoundary>
+              <SWRConfig value={swrConfig}>
+                <WindowProvider>
+                  <AppDataProvider>
+                    <RouterProvider router={router} />
+                  </AppDataProvider>
+                </WindowProvider>
+              </SWRConfig>
+            </BaseErrorBoundary>
+          </UpdateStateProvider>
+        </AppStoreProvider>
+      </ThemeModeProvider>
     </React.StrictMode>,
   )
 }

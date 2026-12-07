@@ -325,3 +325,46 @@
   已用它推上 `6621608`。
 - 文档：`docs/ENV.md` 新增 §5.3「首选直连」，原 CONNECT 桥方案降级为 §5.4 备用并标注失效。
 - 提醒：以后推 GitHub 先试直连；直连失败再回退桥。GitCode 仍可直连。
+
+## 2026-12-07 17:55 · 上游跟进批次 A+B 完成（前端整取 + 冲突手工合并）
+
+- 前置：主对话已落地回执 4 条阻断的三个前置修复（`33dd5df` 端口钉死 + YAML 校验 +
+  `.bak` 回滚、`e03f7da` reload P0），开工指令按回执 §1/§2 执行。
+- 批次 A（清单按回执 §1 H1 脚本生成，未手写）：
+  - 114 个 M 整取 + 3 个 A（`use-local-storage.ts` / `connection-rule.ts` /
+    `connection-rule-dialog.tsx`）+ 1 个 D（`delay.test.ts` 按 DELETED 档 rm，未写成空文件）；
+  - 整取后与 target 全树 diff 只剩 22 个冲突文件 + 10 个我们独有文件（符合预期）。
+- 批次 B（22 个冲突文件，逐个以上游 target 为底重放补丁；仅 4 个纯我们补丁的文件保留我们版为底）：
+  - `bindings.ts`：取 target（Installing/auto_switch_selector_group/删 info）+ 重放
+    `exportLogs`/`openAutoStartSettings` + **补回 `core_loading::start/end`**（我们的自定义 NoticeStatus）；
+  - `cmds.ts`：target + `patchProfilesConfig` 直传 + `saveProfileFile` js-yaml 预检（e03f7da 形态）+
+    `openAutoStartSettings`/`exportLogs`；
+  - `delay.ts`：target（超时重测 + detached 槽位）+ 并发 6 + canBatch 整组测速（`delayGroup`）；
+  - `use-render-list.ts`：target（删 chain 自动测速 + GroupCache 缓存）+ GLOBAL+所有组 +
+    全局模式可折叠 + 乐观选择（`pendingVersion` deps）；删失效的 `findCurrentGroupMember` import；
+  - `notice-handlers.ts`：删 `info` handler（上游删了该枚举；我们后端只发 core_loading::*）；
+  - `main.tsx`：去 foxact `ComposeContextProvider`，嵌套 Provider + shim 首行保留；
+  - `controller-viewer`/`layout-viewer`/`setting-system`/`profile-more`/`setting-verge-basic`/
+    `proxy-control-switches`：我们版为底 + 上游计时器/图标延迟加载/`switchChangeValue`/
+    函数式 setState/`setValue` 依赖；
+  - `profile-item.tsx`：target 为底 + 重放 2 处 `IS_OHOS` 菜单项 + `onScriptUnsupported`；
+  - `setting-verge-advanced`：我们版为底 + `UpdateViewerRef` 类型；**清死代码**（`onCheckUpdate`/
+    `checkUpdateSafe`/`updateLastCheckTime` import）；
+  - `ip-info-card.tsx`：**整取 target**（`staleTime: Infinity` + 手动刷新取代我们的 30s 轮询；
+    `cv_ip_info_cache` queryKey 不变，事件总线 revalidate 兼容）；
+  - `system-info-card`：我们版为底 + 上游 `showNotice.error(err)`；
+  - 4 个 locale：target 为底 + 重放（home 的 `lastCheckUpdate` 文案、settings 的 3 个导出日志 key）；
+  - generated i18n：target 为底 + 重放 3 个 key（`diff` 确认 3/3）。
+- D3 前置：`package.json` 删 `foxact`/`foxts`/`compare-versions`，加 `tldts@7.6.4`；
+  `npm install` 后 lock 干净（只增 tldts/tldts-core，Q8 答复=是）。
+- **发现并修复一个新问题**：tsconfig 缺 `tauri-plugin-mihomo-api` 的 paths 映射（vite 有 alias、
+  tsc 没有）→ 合并后 9 个 TS2339。加上映射后 **tsc 0 error**（合并前基线 78 → 合并后 0）。
+- 验证：
+  - `tsc --noEmit` **exit=0**（基线 78 error → 0）；
+  - `vite build` ✅ 14612 模块，276 文件（含 `es6-kUCIHy1v.js` tldts chunk 272KB）；
+  - HAP ✅ `76,429,285 B`（2026-12-07 17:49，md5 05647fb9…）；
+  - HAP 内确认 `ruleDialog`/`autoSwitchSelectorGroup`(8处)/`xn--`(tldts 数据) 均在；
+  - 补丁存活抽查 12 项全过（GLOBAL 全列表/可折叠/乐观选择/脚本提示×2/跳 Release/导出日志/
+    控制器开关隐藏/TUN 齿轮隐藏/shim 首行/并发 6+canBatch/core_loading）；
+  - **真机 ❓**（待主人：8 页面打开、代理页全局模式、延迟持续更新、D1 连接详情入口等）。
+- 未做（按开工指令）：C 批 8 项 ArkTS 实现、D2b 完整跟随——等 A/B 真机验收后继续。

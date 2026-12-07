@@ -165,7 +165,7 @@ const ProxyControlSwitches = ({
       })
       return false
     }
-    mutateVerge({ ...verge, enable_tun_mode: value })
+    mutateVerge((prev) => ({ ...prev, enable_tun_mode: value }))
     await patchVerge({ enable_tun_mode: value })
   }
 

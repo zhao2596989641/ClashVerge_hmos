@@ -34,7 +34,13 @@
 | REV-001 | P1 | 📋 待办 | main | 复核本轮四项适配（重点：外部控制器真配置） | 按 [HANDOFF-2026-12-01-ADAPTATIONS.md](HANDOFF-2026-12-01-ADAPTATIONS.md) §7 逐条给结论 | 主人转交 | HAP 76,047,426 B（2026-12-01 21:57） |
 | UP-REV-001 | P0 | ✅ 已完成 | bugfix | 核对 upstream 的跟进交接（813 行） | 逐条按代码/API 验证并写回执 | — | [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md) |
 | UP-FIX-001 | P0 | 📋 待办 | upstream | 修回执 §1 的 4 条阻断：A 清单 26→118、删 useProxiesData(true)、C1(c) 反转、D1 换前端 js-yaml | 回执 §1 全部落实后再开工 A 批 | UP-REV-001 | 回执 §1 |
-| UP-Q14 | P1 | 📋 待办 | upstream | 本地服务端口漂移会丢 localStorage（UI 偏好） | 钉死 45123 或做端口迁移 | A 批之前 | 回执 §6 Q14 |
+| UP-Q14 | P1 | ✅ 已完成 | upstream | 本地服务端口漂移会丢 localStorage（UI 偏好） | 已由 33dd5df 钉死 45123 | — | 回执 §6 Q14 |
+| UP-A | P0 | ✅ 已完成 | bugfix | 批次 A：整取 114 M + 3 新增，删 delay.test.ts（清单按回执 §1 H1 脚本生成） | 与 target 差异只剩 22 冲突文件 + 我们独有 | — | journal 2026-12-07 17:55 |
+| UP-B | P0 | ✅ 已完成 | bugfix | 批次 B：手工合并 22 个冲突文件（以上游为底重放补丁） | 补丁抽查 12 项全过；tsc 0 error（基线 78→0） | — | 同上 |
+| UP-D3P | P1 | ✅ 已完成 | bugfix | D3 前置：删 foxact/foxts/compare-versions，加 tldts 7.6.4 | npm install 后 lock 干净；tldts chunk 已进 HAP | UP-B | package.json / package-lock.json |
+| UP-A | P0 | ✅ 已完成 | bugfix | 批次 A：整取 114 M + 3 A，删 delay.test.ts（脚本生成清单） | 与 target 差异只剩冲突文件 + 我们独有 | — | 见 journal 2026-12-07 17:55 |
+| UP-B | P0 | ✅ 已完成 | bugfix | 批次 B：手工合并 22 个冲突文件 | 补丁抽查 12 项全过；tsc 0 error | — | 同上 |
+| UP-D3P | P1 | ✅ 已完成 | bugfix | D3 前置：删 foxact/foxts/compare-versions + 加 tldts | npm install 后 lock 干净 | UP-B | package.json/package-lock |
 | FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |

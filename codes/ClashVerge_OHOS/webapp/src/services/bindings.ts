@@ -20,12 +20,12 @@ export const commands = {
     __TAURI_INVOKE<number>('get_embedded_server_port'),
   openAppDir: () => __TAURI_INVOKE<null>('open_app_dir'),
   openLogsDir: () => __TAURI_INVOKE<null>('open_logs_dir'),
+  openAutoStartSettings: () => __TAURI_INVOKE<null>('open_auto_start_settings'),
   openCoreDir: () => __TAURI_INVOKE<null>('open_core_dir'),
   getNetworkInterfaces: () =>
     __TAURI_INVOKE<string[]>('get_network_interfaces'),
   getSystemHostname: () => __TAURI_INVOKE<string>('get_system_hostname'),
   restartApp: () => __TAURI_INVOKE<null>('restart_app'),
-  openAutoStartSettings: () => __TAURI_INVOKE<null>('open_auto_start_settings'),
   installUpdate: (
     version: string,
     onEvent: Channel<DownloadEvent_Deserialize>,
@@ -263,10 +263,16 @@ export type DnsOverrideOutcome =
   | { status: 'applied' }
   | { status: 'confirmation_required'; source: string }
 
-/**  Same wire shape as the updater plugin's JS `DownloadEvent`. */
+/**
+ *  Same wire shape as the updater plugin's JS `DownloadEvent`, plus `Installing` when the
+ *  install starts.
+ */
 export type DownloadEvent = DownloadEvent_Serialize | DownloadEvent_Deserialize
 
-/**  Same wire shape as the updater plugin's JS `DownloadEvent`. */
+/**
+ *  Same wire shape as the updater plugin's JS `DownloadEvent`, plus `Installing` when the
+ *  install starts.
+ */
 export type DownloadEvent_Deserialize =
   | {
       event: 'Started'
@@ -281,8 +287,12 @@ export type DownloadEvent_Deserialize =
       }
     }
   | { event: 'Finished' }
+  | { event: 'Installing' }
 
-/**  Same wire shape as the updater plugin's JS `DownloadEvent`. */
+/**
+ *  Same wire shape as the updater plugin's JS `DownloadEvent`, plus `Installing` when the
+ *  install starts.
+ */
 export type DownloadEvent_Serialize =
   | {
       event: 'Started'
@@ -297,6 +307,7 @@ export type DownloadEvent_Serialize =
       }
     }
   | { event: 'Finished' }
+  | { event: 'Installing' }
 
 /**  Operation associated with a pending failure. */
 export type FailedOperation =
@@ -419,6 +430,7 @@ export type IVerge_Deserialize = {
   enable_global_hotkey?: boolean | null
   home_cards?: JsonValue | null
   auto_close_connection?: boolean | null
+  auto_switch_selector_group?: boolean | null
   auto_check_update?: boolean | null
   default_latency_test?: string | null
   default_latency_timeout?: number | null
@@ -509,6 +521,7 @@ export type IVerge_Serialize = {
   enable_global_hotkey: boolean | null
   home_cards: JsonValue | null
   auto_close_connection: boolean | null
+  auto_switch_selector_group: boolean | null
   auto_check_update: boolean | null
   default_latency_test: string | null
   default_latency_timeout: number | null
@@ -611,7 +624,6 @@ export type NetworkInterfaceView_Serialize = {
 }
 
 export type NoticeStatus =
-  | 'info'
   | 'import_sub_url::ok'
   | 'import_sub_url::error'
   | 'set_config::error'

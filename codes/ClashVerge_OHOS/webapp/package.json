@@ -63,10 +63,7 @@
     "@tauri-apps/plugin-updater": "2.14.1",
     "ahooks": "^3.10.0",
     "cidr-block": "^2.3.0",
-    "compare-versions": "^6.1.1",
     "dayjs": "1.11.23",
-    "foxact": "^0.3.12",
-    "foxts": "^5.9.1",
     "i18next": "^27.0.0",
     "js-yaml": "^5.4.2",
     "lodash-es": "^4.18.1",
@@ -86,7 +83,8 @@
     "rehype-sanitize": "^6.0.0",
     "swr": "^2.5.1",
     "types-pac": "^1.0.3",
-    "validator": "^13.15.35"
+    "validator": "^13.15.35",
+    "tldts": "7.6.4"
   },
   "devDependencies": {
     "@actions/github": "^9.1.1",
