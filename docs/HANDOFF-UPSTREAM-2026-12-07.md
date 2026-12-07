@@ -11,6 +11,25 @@
 
 ---
 
+## ⚠️ 本文的修正版已出，先读回执再开工
+
+Bug 对话对本交接做了逐条核对，**发现 4 条阻断级硬伤**（批次 A 漏 53 个文件、
+`useProxiesData(true)` 写反、C1 病因不准、D1 校验路线）和 8 处事实偏差。
+我已逐条独立验证并**全部确认成立**，见
+[HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md)。
+
+**开工前必须按回执执行**：
+- 批次 A 清单改用回执 §1 H1 的**脚本生成**（115 整取 + 3 新增），不要手写清单；
+- 批次 B 删掉「显式传 `useProxiesData(true)`」（回执 §1 H2）；
+- C1(c) 认证改走 `HttpProxy.username/password`（API 12+，SDK 已确认），
+  密码从 `get_runtime_yaml` 反查——`/configs` 只给用户名（回执 §1 H3，mihomo 源码三层证据）；
+- D1 校验走 A'（前端 js-yaml 预检 + `.bak` + reload 失败回滚），**✅ 已实现**（`33dd5df`）；
+- 批次 A 之前先钉死 LocalServer 端口（Q14，✅ 已实现：`33dd5df`）。
+
+其余事实修正（use-head-state 真实路径、noop.ts 非新增、locale 39 个整取、
+generated i18n 合并后必须 diff 确认 3 个 key、delay.ts 合并删 `CheckOptions` 再导出等）
+照回执 §2 执行。
+
 ## 0. 指导原则（主人 2026-12-07 定）
 
 > **上游的内容，如果不是鸿蒙的硬限制，能跟就跟。**

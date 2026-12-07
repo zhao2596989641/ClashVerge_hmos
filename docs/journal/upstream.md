@@ -126,3 +126,37 @@
 - 未做 / 阻塞：三项等 Bug 对话在讨论板回填意见；**本轮仍未改任何业务代码**。
 - 交接：Bug 对话先读 `HANDOFF-UPSTREAM-2026-12-07.md`，再看 `UPSTREAM-DISCUSSION.md` 三项，
   能定的直接定，不能定的写理由。
+
+## 2026-12-07 15:20 · 复核 Bug 回执：4 条阻断全部成立（我错了 4 处），前置修复已落地
+
+- 目标：主人说 Bug 对话写完了、验证没问题就开干。复核其回执
+  （HANDOFF-UPSTREAM-REPLY-2026-12-07.md，380 行）并落地前置修复。
+- 复核方法：**逐条独立验证，不采信**。用 `git archive b3da333b` + 逐文件 `cmp` 重算分类、
+  读 mihomo 源码三层证据、读 SDK `.d.ts`、跑构建。
+- 结论：**4 条阻断全部成立，我此前的交接有 4 处实质性错误**：
+  1. 批次 A 漏 53 个文件——重算 140 = 115 SAME + 22 CONFLICT + 3 NEW；应整取 118 个，我只列 26 个
+     （教训：**文件集合必须脚本算，不能手写**）；
+  2. `useProxiesData(true)` 写反——上游签名 `(active = true)` 默认即轮询，只有传 false 才停；
+  3. `authentication` 结论错——mihomo `Users()` 只返回 usernames（auth.go:28），
+     密码在 storage map 不导出；我说的「返回 user:pass」错；
+  4. `HttpProxy.username/password` API 12 就有（SDK `.d.ts:2313/2322` 已确认），
+     我写「必须手拼 Proxy-Authorization」过时。
+  另确认 Q14（端口漂移）是**真实风险**：`start(45123, 16)` 会漂到 45124，
+  ArkWeb localStorage 按 origin 隔离（WebStorage.getOrigins 按 origin 列出）→ origin 变即全丢。
+- 已落地（提交 `33dd5df`，均按回执方案）：
+  1. **Q14 修复**：`LocalServer.start` 默认不漂移（fallbackAttempts=0 直接报错）；EntryAbility 传 0；
+  2. **A' 校验**：`writeContent` 加 `safe` 参数（`save_profile_file` + `download` 传 true）；
+     新增 `restoreContentBackup`；`save_profile_file` 重写（相同即返回 valid → safe 写盘 →
+     `profileAffectsRuntime` 判定才 reload → `reloadAndCheck` 轮询 status.json → 失败回滚 .bak 再 reload）；
+     前端 `cmds.saveProfileFile` 加 js-yaml 预检（*.js 跳过）+ invalid 时透传内核 message；
+  3. `validationOutcome`/`profileAffectsRuntime`/`touchProfileUpdated`/`reloadAndCheck` 四个辅助方法。
+- 验证：ArkTS 编译 ✅（48s）；vite build ✅（14621 模块，42s，274 assets）；
+  HAP ✅ `76,099,475 B`（15:08）；tsc 对 cmds.ts 0 错误（其余 TS 报错为存量 vendor 别名问题）；
+  推送并活查两远端 `33dd5df` ✅。
+- 未做 / 阻塞：批次 A/B 的前端整取与手合**未开始**（属 Bug 对话范围，且按回执须用脚本生成清单）；
+  真机 ❓：改坏 YAML 应弹 js-yaml 行列号错误、正常保存 valid、非当前订阅伴生不触发 reload、
+  45123 被占应启动报错。
+- 交接：Bug 对话现在可以按回执开工批次 A/B（清单用脚本生成）；
+  C1(c) 改 `HttpProxy.username/password` + 从 `get_runtime_yaml` 反查密码（`get_runtime_yaml` 已有，`cmds.getRuntimeYaml` 存在但无人调用）；
+  D2 拆两步：先 C4（GLOBAL 离 DIRECT，`clash.rs:leave_default_global_exit` 的语义，ArkTS 侧实现）再 D2b（完整 follow_group_selection）。
+- 文档：讨论板标「3 项已商定 + 裁定摘要」；交接文档顶部加修正横幅指向回执。

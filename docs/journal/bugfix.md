@@ -295,8 +295,8 @@
   主人要求按代码与 API 实际验证后写回执，**代码交给主对话**。
 - 核对方式：全静态。`diff -rq`、`git diff --name-status`、`cmp`、读 mihomo Go 源码、
   读 HarmonyOS SDK `.d.ts`、跑 `tsc --noEmit`、MCP 查 HTTP/代理相关文档。**未跑真机、未改一行产品代码**。
-- 产出：[HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md)；
-  讨论板 3 项已答复（[UPSTREAM-DISCUSSION.md](UPSTREAM-DISCUSSION.md)）。
+- 产出：[HANDOFF-UPSTREAM-REPLY-2026-12-07.md](../HANDOFF-UPSTREAM-REPLY-2026-12-07.md)；
+  讨论板 3 项已答复（[UPSTREAM-DISCUSSION.md](../UPSTREAM-DISCUSSION.md)）。
 - 关键结论（4 条阻断）：
   1. **批次 A 漏 53 个文件**：真实「上游改、我们没改」是 79 代码 + 39 locale = 118 个，交接只列 26 个。
      照做会编译不过（`connection-table.tsx` import 的 `connection-row-view` /
