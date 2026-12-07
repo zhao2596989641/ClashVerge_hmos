@@ -4,6 +4,25 @@
 > 真机日志原文不进本文件（放本机 `logs/`，已在 `.gitignore`）。
 > 新坑先写进 `journal/`，确认可复现再升到这里。
 
+## 0. 工具与脚本
+
+### 0.1 图标 / 开屏素材工具在 `scripts/imgtools/`
+本机没有 PIL / cairosvg / rsvg / ffmpeg，`codes/ClashVerge_OHOS/scripts/imgtools/` 里是纯 zlib 自研工具：
+
+| 脚本 | 用途 | 用法 |
+|---|---|---|
+| `svgcat.py` | 单色 SVG → 纯色透明 PNG（开屏 logo） | `python3 svgcat.py in.svg out.png 1024 1.0 "#FFFFFF" tight` |
+| `logogen.py` | 抠白色形状换纯色（单色 logo） | `python3 logogen.py in.png out.png "#317AF7" 0.86` |
+| `pngcrop.py` | 裁剪 + 放大 | `python3 pngcrop.py in.png out.png x y w h [scale]` |
+| `pngscale.py` | 按**内容**缩放，画布尺寸不变 | `python3 pngscale.py in.png out.png 0.88` |
+| `pngsample.py` | 区域取色 | `python3 pngsample.py in.png "名字=x0,y0,x1,y1"` |
+| `pnglib.py` | 极简 PNG 读写（RGBA8），被上面几个引用 | — |
+
+要点：
+- 开屏 logo 用**矢量光栅化**，别拿 144px 位图放大（锯齿就是这么来的）；
+- 托盘图标要「变小」必须缩**内容占比**、不能改画布：系统按固定盒子渲染，64→56 会被拉伸回原样；
+- 真机截图 3120×2080、`density=2` → px / 2 = vp。
+
 ## 1. 构建与工具链
 
 ### 1.1 内核必须用 OHOS 版 Go fork
@@ -34,6 +53,31 @@ c-archive 构建漏了 `-ldflags "-X .../constant.Version=v1.19.34"`，UI 就显
 ### 1.5 `rm` 不可靠
 部分鸿蒙终端把 `rm` 换成安全 shim，退出码仍为 0。清目录用 Python 逐文件 `os.remove`，
 批量删除可能触发 `SAFE_DELETE_BULK_CONFIRM_REQUIRED`。
+
+### 1.6 验 `.so` 必须看未定义符号，不能只看导出
+`llvm-nm -D --defined-only` 看着齐全，但链接器没加 `--no-undefined` 时，
+**未定义符号**照样能构建成功，真机 `dlopen(RTLD_NOW)` 直接硬失败。
+→ `scripts/build-core.sh` 里用 `llvm-nm -D --undefined-only` 断言没有 `clash_core_*` / `ClashCore*` 残留。
+真机症状是「内核一次都没起来」，`app.log` 里成串 `127.0.0.1:9090 failed code=2300007`。
+
+### 1.7 musl 拒绝 dlopen 带静态 TLS 的 `.so`
+musl `ldso/dynlink.c` 的 `static_tls_cnt` 在进程启动时冻结；之后 dlopen 的库只要含一条
+`TPREL` 重定位就硬失败（`initial-exec TLS resolves to dynamic definition`）。
+这就是必须用 ohos-go fork（产物走 `TLSDESC`）的**根本原因**，不是构建脚本洁癖。
+
+### 1.8 `compatibleSdkVersion` / `targetSdkVersion` 的写法
+- API 26+ 写字符串 `"26.0.0"`；API 10–25 必须写 `"6.1.1(24)"` 这种带括号的形式；
+- **写裸数字会 BUILD FAILED `00306042`**；
+- 降 `compatibleSdkVersion` 会连带砍掉新枚举：例如 `http.RequestMethod.PATCH` 是 API 26 新增，
+  低版本下会产生警告，需要用 `HttpClient.requestRaw('PATCH', ...)` 之类的字符串方式绕开。
+  → 本项目最终定稿 `compileSdk=26.0.0` / `target=26.0.0` / `compatible=26.0.0`。
+
+### 1.9 图标 / 开屏素材不要用位图放大
+本机没有 PIL / cairosvg / rsvg，`scripts/imgtools/` 下是纯 zlib 的自研工具：
+`svgcat.py`（单色 SVG → 纯色透明 PNG，支持 M/L/H/V/Q/C/Z 绝对相对指令、多 path、4×4 超采样抗锯齿）、
+`logogen.py`（抠白色形状 → 纯色透明 logo）、`pngcrop.py` / `pngscale.py` / `pngsample.py` / `pnglib.py`。
+开屏 logo 必须**矢量光栅化**（`webapp/src/assets/image/icon_dark.svg`），
+拿 144px 位图放大必然出锯齿。
 
 ## 2. 进程架构
 
@@ -80,6 +124,24 @@ c-archive 构建漏了 `-ldflags "-X .../constant.Version=v1.19.34"`，UI 就显
 
 ### 3.5 类方法不要插在 `register(...)` 中间
 会打断类结构，可能报几百个连锁编译错误。方法写在 `install` 类方法之外。
+
+### 3.6 `Web` 组件的 `src` 只在创建时被采纳
+`WebOptions.src` 只在组件创建那一刻生效。旧实现先 `about:blank` 建 Web、之后改 `@State src`，
+既不触发导航，创建时那次 `about:blank` 还会在稍后执行把界面**钉死空白**。
+→ 加载地址必须是「创建时就对」，或改用 `loadUrl()` 主动导航。
+
+### 3.7 `http.HttpProxy.exclusionList` 是必填
+只给 `host` / `port` 不填 `exclusionList: []`，请求会静默走直连或直接失败。
+
+### 3.8 二进制响应必须 `ARRAY_BUFFER`
+`expectDataType` 用 `STRING` 去接 zip / 图片会把二进制解坏（内容变乱码）。
+`core/HttpClient.ets` 的二进制下载一律 `http.HttpDataType.ARRAY_BUFFER`。
+
+### 3.9 托盘面板字阶与配色
+字阶只许四档：L1 20 Medium / L2 16 Medium（卡片标题+主值）/ L3 14 Regular / L4 12 Regular。
+颜色走 `TrayPalette` 深浅两套（官方 90/60/40% 文本透明度 + `#19FFFFFF` 组件底）。
+深色下 `#317AF7` 做 12fp 小字对比度只有 2.6:1 → 小号彩色文字一律改中性色。
+**托盘图标「变小」必须缩内容、不能改画布**：系统按固定盒子渲染，64→56 会被拉伸回原样。
 
 ## 4. 前端（上游 React）
 
@@ -142,7 +204,16 @@ ArkTS 侧参数名要和 vendor 插件对齐（`proxyName`/`testUrl`），否则
 沙箱级 EPERM，内核行为只能真机验。
 
 ### 6.5 hmdfs 限制
-不支持 `chmod` / 硬链接 / `flock`；`fallocate` 恒 `EACCES`。不要依赖这些行为。
+不支持 `chmod` / 硬链接 / `flock`；`fallocate` **任何尺寸**都返回 `EACCES`。不要依赖这些行为。
+
+### 6.6 透明窗口浮层用 `BlurStyle.BACKGROUND_*`
+`COMPONENT_*` 只模糊「窗口内下层内容」；托盘面板这类独立扩展窗口里没有内容可糊，
+用 `COMPONENT_*` 只剩一层蒙版（曾导致面板灰白死板）。扩展窗口仍建议近实色 + 分隔线。
+
+### 6.7 应用主题与系统深浅色必须分成两份状态
+`AppStorage('appDark')`（应用主题，读 `verge.json` 的 `theme_mode`）与
+`AppStorage('systemDark')`（系统深浅色）分开存，统一由 `common/AppTheme.ets` 计算；
+托盘面板是扩展进程，也读同一个 `verge.json`，否则两处配色会不同步。
 
 ## 7. 调试
 
@@ -163,6 +234,16 @@ ArkTS 侧参数名要和 vendor 插件对齐（`proxyName`/`testUrl`），否则
 
 ### 7.4 grep 的或运算会静默漏报
 某些鸿蒙终端的 `grep` 对 `\|` / `A|B` 会漏报。用单关键词多次搜，或用 `rg`。
+
+### 7.5 真机截图尺寸
+本机真机截图 3120×2080，`density=2` → **px / 2 = vp**。量间距/字号时按这个换算。
+
+### 7.6 hdc 为什么连不上（别再试）
+主人的 hdc 服务在 `127.0.0.1:36975`，TCP 可连但不是 HTTP。沙箱里的 `hdc` 客户端：
+`-s [ip:]port` 被禁用（`E001105`）；默认走 Unix domain socket 而沙箱**禁止 bind UDS**；
+文档里的 `OHOS_HDC_SERVER_PORT` 只改服务端监听，不改客户端连接目标；
+客户端 TCP 回退打 `::ffff:127.0.0.1:8710`，用 Python 在 8710 做转发也**没有任何连接进来**。
+→ 装机 / 截图 / 拉日志只能主人自己跑。
 
 ## 8. 协作与验证
 

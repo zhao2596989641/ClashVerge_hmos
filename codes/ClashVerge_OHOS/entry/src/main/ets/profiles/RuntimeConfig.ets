@@ -245,9 +245,9 @@ export class RuntimeConfig {
   }
 
   /**
-   * WorkBuddy / DeepSeek / 腾讯云等国内服务不在订阅规则里时，会落到最后的
-   * MATCH,良心云。TUN 一开就把这些连接送去节点，节点侧常被断/超时，表现就是
-   * “国内 API 连不上、WorkBuddy 掉线”。这里在 MATCH 前补一组直连域名。
+   * 国内 AI / 云服务不在订阅规则里时，会落到最后的 `MATCH` 兜底（通常是节点）。
+   * TUN 一开就把这些连接送去节点，节点侧常被断/超时，表现就是「国内 API 连不上」。
+   * 这里在 MATCH 前补一组直连域名。
    */
   private static ensureDomesticBypass(text: string): string {
     const domains: string[] = [

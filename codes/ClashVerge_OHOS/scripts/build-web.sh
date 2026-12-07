@@ -11,8 +11,8 @@ echo "[build-web] vite build ..."
 env -u NODE_OPTIONS npx vite build
 
 echo "[build-web] sync -> $OUT"
-# 注意 1：WorkBuddy 终端会把 rm 换成 safe-delete shim，别用 rm -rf。
-# 注意 2：shutil.rmtree / 批量删除会触发 SAFE_DELETE_BULK_CONFIRM_REQUIRED（>100 文件）并卡住，
+# 注意 1：本机部分终端会把 rm 换成 safe-delete shim（退出码仍为 0），别用 rm -rf。
+# 注意 2：shutil.rmtree / 批量删除可能被拦截并卡住（>100 文件），
 #         所以这里**逐文件 os.remove**，实测不会被拦。
 python3 - "$WEBAPP/dist" "$OUT" <<'PYEOF'
 import os

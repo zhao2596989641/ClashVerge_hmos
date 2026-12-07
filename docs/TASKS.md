@@ -12,6 +12,7 @@
 | DOC-001 | P0 | ✅ 已完成 | main | 建立文档骨架：README / STATUS / WORKFLOW / TASKS / KNOWN-ISSUES / ENV / LESSONS / UPSTREAM / journal | 9 个文件齐全；新对话只读文档能接手；无敏感信息；单独提交并推送 | — | `9f8450e` |
 | DOC-002 | P0 | ✅ 已完成 | main | 把本地领先的 3 个提交推到 GitHub + GitCode | 推送后两个远端 `refs/heads/main` 均为 `5fabf0c`，活查确认（后续文档提交已推进） | — | `64b98e7` `bc6fddb` `5fabf0c` |
 | DOC-003 | P1 | ✅ 已完成 | main | 修正 [PORTING.md](PORTING.md) §2.2 的前端补丁清单 | 清单与实际 `diff -rq` 一致（24 个文件；23 行，第 21 行含 en/zh 两份） | DOC-001 | `9f8450e` |
+| DOC-004 | P1 | ✅ 已完成 | main | 废弃 `.workbuddy/`，有价值内容并入 docs，其余删除 | 经验进 `LESSONS.md`；工具进 `scripts/imgtools/`；官方 skills 在 `ENV.md` 记录获取方式；目录已删 | — | 见 `journal/upstream.md` 2026-12-07 |
 | BUG-001 | P0 | ✅ 已完成（预核查） | bugfix | 逐项核实内部审计 23 项（A1–A7 / B1–B8 / C1–C8）当前状态 | 结论已写入 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)：10 项代码已修待真机、12 项未修/部分修、C4/C8 低影响 | DOC-001 | — |
 | BUG-002 | P0 | ✅ 已完成（预核查） | bugfix | 核实 15 条「前端有调用、ArkTS 未注册」的命令是否构成用户可见死按钮 | 结论：15 条全部已注册（14 null noop + `get_pending_failures` 返回 `[]`），均被平台条件/无入口/事件不发挡住，无用户可见死按钮 | DOC-001 | — |
 | BUG-003 | P0 | 📋 待办 | bugfix + 主人 | 对 2026-11-26 最后 3 个提交做真机验证 | 按 [ENV.md](ENV.md) 判据逐项确认；缺失项标 ❓ | 主人装机 | `5fabf0c` |
@@ -35,15 +36,23 @@
 | ENV-001 | P1 | ✅ 已完成 | main | 固化 GitHub 推送通道（ssh.github.com:443 + CONNECT 桥） | [ENV.md](ENV.md) §5 可直接照抄复现；脚本内容随文档入库 | — | — |
 | ENV-002 | P2 | 📋 待办 | bugfix | 平台切换后重跑一次完整构建，确认工具链仍可用 | `build-web.sh` + `build-hap.sh` 成功；HAP 时间/大小记录 | — | — |
 
-## 下一阶段：上游跟进（等 Bug 清零后启动）
+## 上游跟进（与 Bug 修复并行，2026-12-07 起）
+
+> 主人 2026-12-07 指示：**上游内容只要不是鸿蒙硬限制，能跟就跟**。
+> 分工与实施细则见 [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md)。
+> 批次 A/B 由 bugfix 做前端，C 做 ArkTS，D1/D2 上游对话主导、bugfix 配合。
 
 | ID | 优先级 | 状态 | Owner | 任务 | 验收标准 | 依赖 | 关联 |
 |---|---|---|---|---|---|---|---|
 | UP-000 | P1 | ✅ 已完成 | upstream | 上游更新评估（2026-12-06）：上游 `c6ef6771`，累计领先 110 提交 / 35 碰前端 | 输出 [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md)：用户可见变更 23 条 + 实现方案 + 分批建议 + 待核验 Q2/Q3b/Q4/Q5/Q6/Q7/Q8 | — | — |
-| UP-001 | P1 | 🔧 进行中 | bugfix | 核验评估稿的 7 个待确认问题（Q2–Q8） | 每个问题给出结论 + 依据；Q3b（`/configs` 的 authentication 形态）和 Q4（`maxLimit` 是否支持）优先 | UP-000 | [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md) §8 |
-| UP-002 | P1 | ⛔ 阻塞 | upstream | 评估上游自 `b3da333b` 以来的新功能 | 每项给出「跟 / 不跟 / 平台不适用」+ 理由 + 需要的 ArkTS 改动 | UP-001 | — |
-| UP-003 | P1 | ⛔ 阻塞 | upstream | 与主人确认同步策略（整包 rebase vs 选择性回移） | 主人拍板并写进 [UPSTREAM.md](UPSTREAM.md) 决策记录 | UP-001、UP-002 | — |
-| UP-004 | P2 | ⛔ 阻塞 | upstream | 执行同步并出 HAP | 前端构建 + HAP 构建通过；真机验证清单交接 | UP-003 | — |
+| UP-001 | P1 | 🔧 进行中 | bugfix | 核验评估稿的待确认问题（Q2/Q3b/Q5/Q6/Q8） | 每个问题给出结论 + 依据；Q4 已核实（API 23+ 默认 50 MB，够用） | UP-000 | §8 |
+| UP-002 | P0 | ✅ 已完成 | upstream | 出可执行的上游跟进交接（按「能跟就跟」重定标准） | [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md)：A/B/C/D 四批分工 + 冲突裁决 + Q 清单 | UP-000 | — |
+| UP-A | P1 | 📋 待办 | bugfix | 批次 A：纯前端整取 23 文件 + 4 新文件 + 删 `delay.test.ts` | 前端构建通过；8 页面不白屏 | UP-001 | — |
+| UP-B | P1 | 📋 待办 | bugfix | 批次 B：手合 12 个冲突文件（delay / use-render-list / profile-item 等） | 全局模式仍为 GLOBAL+所有组；脚本提示、导出日志、检查更新三项补丁都在 | UP-A | — |
+| UP-C | P1 | 📋 待办 | bugfix | 批次 C：ArkTS 8 项（IP 卡片、4MiB、命名兜底、全局模式 DIRECT、GLOBAL 边界、Muse、延迟重测、更新弹窗） | 首页 IP 显示节点出口；超 4MiB 明确报错；全局模式不落 DIRECT | UP-B | — |
+| UP-D1 | P2 | 📋 待办 | upstream+bugfix | D1：连接详情配规则（含 `save_profile_file` 校验前置） | 从连接详情能加域名/进程/IP 规则并生效 | UP-C | — |
+| UP-D2 | P2 | 📋 待办 | upstream | D2：选节点自动跟随父 select 组 | 规则模式在 url-test 组选节点后父组自动切过去 | UP-C | — |
+| UP-D3 | P2 | 📋 待办 | bugfix | D3：清理 foxact/foxts/compare-versions 依赖 | `package.json` 干净、`npm install` 通过 | UP-C | — |
 
 ## 决策记录（主人拍板，勿擅自推翻）
 
@@ -52,6 +61,8 @@
 | 2026-12-01 | 自动检查更新与设置页「检查更新」保持现状，不改 | `KNOWN-ISSUES` BUG-107 关闭 |
 | 2026-12-01 | TUN 弹窗 / 外部控制器 / 托盘图标三项先汇报，等主人拍板再动 | `BUG-015/016/017` |
 | 2026-12-01 | 「优先使用系统标题栏」确认可支持（当前实现为关闭态），列 `BUG-019` 待排期 | `BUG-019` |
+| **2026-12-07** | **上游能跟就跟**：除「鸿蒙无能力 / 平台专属 / Rust 重构 / 主人产品差异 / 我们不解析 YAML」外全部跟 | `UP-A` ~ `UP-D3` |
+| **2026-12-07** | 废弃 `.workbuddy/`，此后只维护 `journal/` + `docs/`；有用经验已并入 `LESSONS.md` | `DOC-004` |
 | 2026-12-01 | TUN 设置弹窗不做适配、直接隐藏入口；外部控制器开关隐藏、其余做真配置；托盘图标两项都做；标题栏一起做 | `BUG-015/016/017/019` |
 | 2026-12-01 | 本轮做完后再推送；远端保留 `2ee7d77` 作为回档点 | `REV-001` |
 | 2026-12-01 | 本轮修复（`b96fe65`）允许推送 GitHub + GitCode | `DOC-002` 追加 |

@@ -56,3 +56,51 @@
 - 交接：Bug 修复对话按 `UPSTREAM-ASSESSMENT-2026-12-06.md` §8 逐条核验；
   重点 Q3b（`/configs` 的 authentication 是否只有用户名）、Q4（`@ohos.net.http` 的 `maxLimit`）、
   Q2（plugin-http 2.10.0 协议是否变）。
+
+## 2026-12-07 12:35 · 出上游跟进交接 + 废弃 .workbuddy
+
+- 目标（主人当日指示）：
+  1. 上游内容**只要不是鸿蒙硬限制能跟就跟**，据此重做分工规划；
+  2. 写一份交接给 Bug 修复对话，双方配合实施，本轮只探查不写业务代码；
+  3. 废弃 `.workbuddy/`，有价值的内容按规定归档进 docs，其余删除；
+     此后只维护 `journal/` 与 `docs/`。
+- 结论：
+  - 按「能跟就跟」重定标准后，**不跟的只剩 5 类**：鸿蒙无对应能力、Windows/macOS/Linux 平台专属、
+    Rust 后端重构（我们是 ArkTS + Go bridge）、主人明确要求的产品差异、我们不解析 YAML（REALITY short-id）。
+    之前评估稿里标「可跟可不跟」的（O5 节点卡沿规则链）一律转为「跟」。
+  - 分工：Bug 对话负责 `webapp/src` + ArkTS 实现 + 构建 + 真机；我负责上游 clone、补丁清单核对、
+    冲突裁决与 N2（自动跟随父组）这类复杂语义，并复核每一批的 diff。
+  - 分批重定为 **A（纯前端整取）/ B（12 个手工合并）/ C（ArkTS 8 项）/ D（N1+N2+框架级）**，
+    A+B 合并出 HAP，C、D 各自出。
+  - 已确认的只读事实（本轮核实，未改业务代码）：
+    - 我们改过的 **31 个前端文件**，其中 **9 个上游完全没动**（零冲突）；
+    - 上游命令表 **89 → 89，无新增/无删除**（`bindings.ts` 只有类型变化）；
+    - `IVerge` 只新增 `auto_switch_selector_group` 一个字段；
+    - `NoticeStatus` 删掉了 `'info'`，但我们只发前端定义的 notice 码，**无影响**；
+    - 上游 `4 MiB` 限制在 `utils/network.rs` 的 `Limited::new(body, 4*1024*1024)`；
+    - HarmonyOS `@ohos.net.http` API 23+ 默认 50 MB，**无需设 maxLimit**，
+      4 MiB 限制在拿到 body 后判断即可；
+    - `/configs` 的 `authentication` 是 `[]string`，mihomo 源码 `parseAuthentication` 不脱敏 →
+      我们可直接解析 `user:pass`，**不需要上游那套反查**（待真机确认 Q3b）；
+    - 我们 `checkMuse` 与上游修复前**完全一致**（先查 cloudflare trace），按上游删掉 region 即可；
+    - `plugin-http@2.8.3` 的 `Proxy` 形状已从本地 `dist-js/index.d.ts` 核实。
+- 改动：
+  - 新增 `docs/HANDOFF-UPSTREAM-2026-12-07.md`（797 行，可执行分工方案）；
+  - `docs/LESSONS.md`：新增 §0 工具脚本、§1.6–1.9（.so 未定义符号、musl 静态 TLS、SDK 版本写法、素材工具）、
+    §3.6–3.9（Web src 时效、HttpProxy.exclusionList、ARRAY_BUFFER、托盘字阶）、§6.6–6.7（BlurStyle、主题双状态）、
+    §7.5–7.6（截图换算、hdc 为何连不上）；
+  - `docs/ENV.md`：新增 §7「辅助脚本与外部技能」，记录 imgtools 与官方 skills 的获取方式；
+  - **新增 `codes/ClashVerge_OHOS/scripts/imgtools/`**：从 `logs/tools/` 迁入 6 个纯 zlib 工具
+    （`pnglib/pngcrop/pngsample/pngscale/svgcat/logogen`），`svgcat.py` 的绝对路径改为相对导入，冒烟通过；
+  - **删除 `.workbuddy/`**（memory 10 篇 + skills 12 个）：经验已进 LESSONS、官方 skills 改为文档记录获取方式；
+  - `.gitignore`：移除 `/.workbuddy/`，新增 `__pycache__/`、`*.pyc`；
+  - 注释去品牌化：`build-web.sh` 与 `RuntimeConfig.ets` 的注释不再提 WorkBuddy 产品名（逻辑一行未动）。
+- 验证：
+  - HAP 编译 ✅ `76,091,525 B`（2026-12-07 12:40，仅注释改动，ArkTS 编译 7s）；
+  - imgtools 迁移后冒烟：`pngcrop` 裁剪、`svgcat` 光栅化、`pngsample` 取色全部正常；
+  - docs 相对链接 0 缺失；敏感扫描（个人绝对路径 / git user）0 命中。
+- 未做 / 阻塞：
+  - **本轮没有写任何业务代码**：批次 A/B/C/D 全部等主人拍板 + Bug 对话核验 Q2–Q8 后开工；
+  - `docs/UPSTREAM.md` 的基线数字（110 提交）已是最新，无需再改。
+- 交接：Bug 对话从 `docs/HANDOFF-UPSTREAM-2026-12-07.md` 读起，
+  先回 §8 的 Q2/Q3b/Q5/Q6/Q8（Q4 已由本轮文档核实：API 23+ 默认 50 MB，够用）。

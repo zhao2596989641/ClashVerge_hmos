@@ -266,7 +266,45 @@ git ls-remote gitcode refs/heads/main
 | 9 | hdc 在本沙箱不可用（UDS 禁止 bind） | 装机/截图/拉日志交给主人 |
 | 10 | 签名配置 `build-profile.json5` 不入库 | 从 `build-profile.example.json5` 复制，在 DevEco 配 |
 
-## 7. 平台切换 / 重建环境后的检查清单
+## 7. 辅助脚本与外部技能
+
+### 7.1 图标 / 开屏素材工具（已入库）
+
+`codes/ClashVerge_OHOS/scripts/imgtools/` 下是纯 zlib 自研的 PNG/SVG 工具，
+**不依赖 PIL / cairosvg / rsvg / ffmpeg**（本机装不上）。用途与用法见
+[LESSONS.md](LESSONS.md) §0.1。可整体拷到任意目录运行（脚本内已改为相对导入）。
+
+### 7.2 HarmonyOS 官方 Agent Skills（按需再取，不入库）
+
+项目早期用过一套华为官方发布的 HarmonyOS Agent Skills（MIT，
+`Copyright (c) 2026 Huawei Device Co., Ltd.`），共 12 个 skill：
+
+| skill | 用途 |
+|---|---|
+| `arkui-performance-analysis` | ArkUI 性能分析（动画/组件/滚动/启动） |
+| `deveco-studio-codelinter` | 代码检查规则与结果解析 |
+| `deveco-studio-hilog` | hilog / crash 日志分析 |
+| `deveco-studio-hvigor` | hvigor 构建与排障 |
+| `hmos-arkts-syntax-checker` | ArkTS 语法检查 |
+| `hmos-arkts-deprecated-interface-checker` | 废弃接口检查 |
+| `hmos-arkui-dark-light-adaptation` | 深色/浅色适配 |
+| `hmos-arkui-kit-window-floatwindow` | 悬浮窗 / PiP |
+| `hmos-local-test` | 本地测试 |
+| `hmos-window-hover-state` | 悬停态 |
+| `hmos-window-immersive` | 沉浸式窗口 |
+| `hmos-window-smart-orientation` | 屏幕方向 |
+
+**没有随仓库分发**（它们是第三方内容，且本项目的经验已沉淀进
+[LESSONS.md](LESSONS.md) / [ARCHITECTURE.md](ARCHITECTURE.md)）。
+需要时按官方渠道重新获取：
+
+```bash
+git clone https://gitcode.com/HarmonyOS_Skills/harmonyos-agent-skills.git
+```
+
+拿到后在 AI 助手里引用对应的 `SKILL.md` 即可。
+
+## 8. 平台切换 / 重建环境后的检查清单
 
 1. `git status` 是否干净、`git log -1` 是否与远端一致；
 2. `node -v`、`git --version`、`python3 -c "print(1)"` 是否正常；
