@@ -38,6 +38,7 @@
 | UP-A | P0 | ✅ 已完成 | bugfix | 批次 A：整取 114 M + 3 新增，删 delay.test.ts（清单按回执 §1 H1 脚本生成） | 与 target 差异只剩 22 冲突文件 + 我们独有 | — | journal 2026-12-07 17:55 |
 | UP-B | P0 | ✅ 已完成 | bugfix | 批次 B：手工合并 22 个冲突文件（以上游为底重放补丁） | 补丁抽查 12 项全过；tsc 0 error（基线 78→0） | — | 同上 |
 | UP-D3P | P1 | ✅ 已完成 | bugfix | D3 前置：删 foxact/foxts/compare-versions，加 tldts 7.6.4 | npm install 后 lock 干净；tldts chunk 已进 HAP | UP-B | package.json / package-lock.json |
+| BUG-304 | P0 | ✅ 已完成 | bugfix | UDP 直连全失败（鸿蒙禁 netlink）→ 国内 App「像在走代理」 | iface.getCache 降级为空缓存；内核重编 + HAP | — | KNOWN-ISSUES BUG-304；HAP 76,428,891 B（12-08 15:09） |
 | UP-START | P0 | ✅ 已完成 | upstream | 冷启动前端数据 10s+ 空窗（主人反馈：订阅/节点/IP 要等 10 多秒） | 节点列表内核就绪后 1–2s 出现；IP 红色报错 ≤6s 自愈；真机复测通过 | — | `2b677c3` `7b3c9d1` |
 | FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |

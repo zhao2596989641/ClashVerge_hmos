@@ -8,6 +8,7 @@ import (
 
 	"github.com/metacubex/mihomo/common/singledo"
 	"github.com/metacubex/mihomo/component/iface/anet"
+	"github.com/metacubex/mihomo/log"
 
 	"github.com/metacubex/bart"
 )
@@ -38,7 +39,18 @@ func getCache() (*ifaceCache, error) {
 	value, err, _ := caches.Do(func() (*ifaceCache, error) {
 		ifaces, err := anet.Interfaces()
 		if err != nil {
-			return nil, err
+			// HarmonyOS 沙箱禁止 netlink（EPERM: netlinkrib: permission denied），
+			// 网卡枚举必然失败。这里降级为空缓存而不是向上抛错：
+			//   · 唯一影响 IsLocalIp 返回 false —— 失去「回环连接自环保护」；
+			//   · 但 mihomo 自身出站流量不经过 TUN，不存在自环，实测 TCP 直连 1287/1287 成功；
+			//   · 若不降级，loopback.Detector.CheckPacketConn 会让**所有** UDP DIRECT
+			//     连接失败（真机日志 4370 次 netlinkrib 失败），B 站 QUIC / 华为推送全断。
+			log.Warnln("iface: enumerate interfaces failed (%v), degrade to empty cache", err)
+			cache := &ifaceCache{
+				ifMapByName: make(map[string]*Interface),
+				ifMapByAddr: make(map[netip.Addr]*Interface),
+			}
+			return cache, nil
 		}
 
 		cache := &ifaceCache{

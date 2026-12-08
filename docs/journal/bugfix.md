@@ -368,3 +368,38 @@
     控制器开关隐藏/TUN 齿轮隐藏/shim 首行/并发 6+canBatch/core_loading）；
   - **真机 ❓**（待主人：8 页面打开、代理页全局模式、延迟持续更新、D1 连接详情入口等）。
 - 未做（按开工指令）：C 批 8 项 ArkTS 实现、D2b 完整跟随——等 A/B 真机验收后继续。
+
+## 2026-12-08 15:10 · BUG-304：UDP 直连全失败（netlinkrib），国内流量「像在走代理」
+
+- 反馈：规则模式下哔哩哔哩 / 华为应用市场「感觉还在走 VPN」。
+- **日志先否定了「规则判错」的假设**（真机 `clash-verge-logs-20261208-145601.zip`）：
+  - `bilibili.com` → `DomainSuffix(bilibili.com) → DIRECT` 58 次 ✅
+  - B 站 CDN `111.17.77.15` → `GeoIP(cn) → DIRECT` 2550 次 ✅
+  - 华为全家桶（dbankcloud / hicloud / hispace）→ `DomainSuffix(cn)` / `GeoIP(cn) → DIRECT` ✅
+  - 真正走代理的 `Match` 只有 55 次，全是 ip.sb / crates.io / haitaiBrowser 之类
+  → **规则完全正确，订阅自带 `GEOIP,CN,DIRECT` 已在生效**。
+- 真因：**UDP 直连 4370 次全部失败**，TCP 直连 1287 次 0 失败。错误：
+  `route ip+net: netlinkrib: permission denied`。
+- 根因链：应用 UDP 包 → TUN → `Direct.ListenPacketContext` →
+  `loopback.Detector.CheckPacketConn` → `iface.IsLocalIp(源地址)` →
+  `iface.getCache()` → `anet.Interfaces()` → 标准库 `net.Interfaces()` → netlink →
+  鸿蒙沙箱禁 netlink → EPERM → 错误上抛 → **UDP DIRECT 连接被整条拒绝**。
+  `component/iface/anet/interface_android.go` 靠 `_android` 文件名后缀只在 Android 编译，
+  我们 `GOOS=linux` 永远走 `interface.go`（`//go:build !android`）的 netlink 分支。
+  TCP 不受影响，因为 `CheckConn` 不调 `iface`。
+- 用户观感来源：B 站播放器优先 QUIC(HTTP/3=UDP 443)，UDP 直连一失败就退回 TCP 重连，
+  每次重试都卡一下（同一 CDN IP 重试 2550 次）→ 表现成「流量还在走代理」。
+- 修复：`component/iface/iface.go` 的 `getCache()` 在枚举网卡失败时**降级为空缓存** + warn，
+  不再上抛错误。安全性：mihomo 自身出站不经 TUN，失去 `IsLocalIp` 环路保护不会自环
+  （TCP 直连 1287/1287 成功为反证）。
+- 落地：这是**我们对 mihomo 源码的第一处修改**（此前内核本体零改动），
+  已重编 `libclash_core.so`（44,947,520 B，md5 fe8a957a…），补丁串
+  `degrade to empty cache` 已进二进制。
+- 验证：`go vet` ✅、`GOOS=linux GOARCH=arm64` 交叉编译 ✅、
+  `scripts/build-core.sh` 四步全过（含未定义符号 + TLSDESC 校验）✅、
+  HAP ✅ `76,428,891 B`（2026-12-08 15:09，md5 f4cb1c10…），
+  HAP 内 `libs/arm64-v8a/libclash_core.so` 含补丁串 ✅。**真机 ❓**
+- 真机判据：`core.log` 中 `netlinkrib` 应消失，改为
+  `iface: enumerate interfaces failed (...), degrade to empty cache` 的 warn；
+  B 站播放不再频繁重连、华为推送恢复正常。
+- 顺手：`.gitignore` 补 `codes/ClashVerge_OHOS/logs/`（真机日志包目录此前未忽略）。

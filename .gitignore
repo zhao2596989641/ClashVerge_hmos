@@ -25,6 +25,7 @@ codes/ClashVerge_OHOS/.tmpgo/
 
 # 工作区内部资料（含个人路径/设备信息/过程日志，不对外发布）
 /logs/
+codes/ClashVerge_OHOS/logs/
 /resources/
 /.mh2
 codes/ClashVerge_OHOS/docs/HANDOFF*.md

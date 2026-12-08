@@ -377,6 +377,25 @@
 - 建议：改为「本机代理地址」或加 tooltip；**这是产品文案决定，先问主人**，不要直接删。
 - 状态：❓ 待产品决定 ｜ Owner：main
 
+### BUG-304 UDP 直连全部失败（`netlinkrib: permission denied`）——国内流量「像在走代理」
+
+- 位置：`core/mihomo-1.19.34/component/iface/iface.go` 的 `getCache()`；
+  触发点 `component/loopback/detector.go:99 CheckPacketConn → iface.IsLocalIp()`。
+- 现象（真机 2026-12-08 日志）：B 站 / 华为应用市场**规则判定全是 DIRECT**，但
+  **UDP 直连 4370 次全部失败**（TCP 直连 1287 次 0 失败）。用户感受是「国内 App 还在走 VPN」——
+  实际是 QUIC(HTTP/3) 先失败再退回 TCP，每次都先卡一下；B 站 CDN `111.17.77.15` 重试 2550 次。
+- 根因：`anet.Interfaces()` 在非 android 平台走标准库 `net.Interfaces()` → netlink；
+  鸿蒙沙箱**禁止 netlink**（EPERM）。`interface_android.go` 靠 `_android` 文件名后缀只在 Android 编译，
+  我们是 `GOOS=linux`，永远走 netlink 分支。`IsLocalIp` 出错后错误上抛到 `CheckPacketConn`，
+  **所有 UDP DIRECT 连接被拒**。TCP 不受影响，因为 `CheckConn` 不调 iface。
+- 修复：`getCache()` 枚举失败时**降级为空缓存**并打 warn，不再把错误上抛。
+  安全性：mihomo 自身出站不经过 TUN，失去 `IsLocalIp` 环路保护不会自环（TCP 1287/1287 成功为证）。
+- 状态：✅ 代码（内核重编 + HAP）/ ❓ 真机
+- 验证判据（真机）：`core.log` 里 `netlinkrib` 应变成
+  `iface: enumerate interfaces failed (...), degrade to empty cache` 的 warn，且 B 站播放不再频繁重连。
+- ⚠️ 后续跟进上游时注意：这是**我们对内核的唯一一处源码修改**（`iface.go`），
+  升级 mihomo 版本需要重新打这个补丁。
+
 ### BUG-303 `vpn-status.json` 双进程读改写竞争
 
 - 位置：`core/RuntimeStatus.ets` 由主进程与 VPN 扩展都做「读→改→整对象写」；
