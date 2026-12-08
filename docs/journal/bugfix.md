@@ -433,3 +433,22 @@
   HAP `76,428,932 B`（18:13，md5 `f7560f27…`），`ets/modules.abc` 含 `syncTrayIcon` ✅。
   真机 ❓：装机后关 TUN，菜单应短暂闪一下后 1 秒内自动恢复展开；
   日志 `icon refreshed tun=false` 应在 `vpn is lost` / `onPageHide` 之前。
+
+## 2026-12-08 21:25 · BUG-305 诊断版 + BUG-306 托盘图标不同步
+
+- BUG-305 第一次修复（8583f10）真机复测无效：关 TUN 仍收起。
+  20:36 复测日志确认：面板 `onPageHide` 在 `vpn extension stopped`(20:36:23.581)
+  与 `app http proxy cleared`(23.582) 之后 18ms（23.600）；对照实验连点四次模式按钮
+  面板都不收，开 TUN 两次也不收 → 锁定在关 TUN 分支。
+  2in1 无 VPN 钥匙图标（主人确认），「图标消失导致重排」假设作废。
+  本版把「清 app 级代理」延后 1.2s 与停 VPN 错开，并加
+  `stopVpnExtensionAbility begin/end` / `deferred app http proxy clear` 打点。
+- BUG-306 新发现：快速开→关时 `TunController.start()` 的迟到的结果
+  （12:42:52.644 `tun is up`）出现在 `vpn extension stopped`(52.641) 之后，
+  把 running 又置 true —— 图标与真实状态不同步的直接原因。
+  另 `TrayIcon.refresh()` 异步无队列，多次调用可能乱序；历史有 1010710003 被丢弃。
+  修复：`tunOpChain` 串行队列 + `TunController.gen` 回滚 + 图标刷新「最新优先」循环
+  + 1010710003 退避重试 + 结束后 0.8s/2.5s 补刷。
+- 构建：`sh scripts/build-hap.sh` ✅（59s），HAP 76,435,142 B（21:21，md5 d8b5af49…）。
+  真机 ❓：快速连点 TUN 后图标应与最终状态一致；关 TUN 若仍收面板，
+  看 `onPageHide` 前最后一条是 `stopVpnExtensionAbility end` 还是 `deferred app http proxy clear`。

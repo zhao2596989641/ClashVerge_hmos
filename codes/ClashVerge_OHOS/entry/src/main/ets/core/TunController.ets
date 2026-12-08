@@ -20,6 +20,16 @@ import { RuntimeStatus, RuntimeStatusStore } from './RuntimeStatus';
  */
 export class TunController {
   private static running: boolean = false;
+  /**
+   * 每次 start / stop 递增的操作代号。
+   *
+   * 修「开 TUN 的异步结果晚于随后的关 TUN 落地」：日志 2026-12-08 12:42:52
+   * 先 `tray command: tun-on`，0.6s 后 `tray command: tun-off`，结果
+   * `vpn extension stopped`(52.641) 之后又打出 `tun is up (child)`(52.644)，
+   * 把 running 重新置 true —— 用户看到的就是「关了 TUN 图标还是紫的」。
+   * start 完成时比对代号，发现已被更新的 stop 取代就回滚。
+   */
+  private static gen: number = 0;
   static isRunning(): boolean {
     return TunController.running;
   }
@@ -46,9 +56,16 @@ export class TunController {
   }
 
   static async start(profilePath: string, stack: string, context: common.UIAbilityContext): Promise<string> {
-    if (TunController.running) {
+    // running 可能是上一次竞态留下的脏值：以扩展心跳为准确认真的连着
+    if (TunController.running && TunController.connected()) {
+      Log.i('Tun', 'start skipped: already running & connected');
       return '';
     }
+    if (TunController.running) {
+      Log.w('Tun', 'start: stale running=true but extension not connected, restart');
+      TunController.running = false;
+    }
+    const gen = ++TunController.gen;
     // 1) 内核子进程先就位（未开 TUN 时也应当已经起来，这里是兜底）
     const coreError = await CoreHost.ensureStarted(profilePath);
     if (coreError.length > 0) {
@@ -86,6 +103,18 @@ export class TunController {
     //    自己用 SCM_RIGHTS 收（子进程内 Go 的 recvFd 实现，见 bridge/child.go）。
     const socketPath = AppCtx.path(TUN_RELAY_SOCKET);
     const tunError = await CoreHost.startTun(socketPath, stack);
+    if (gen !== TunController.gen) {
+      // 期间又来了 stop：这次 start 已经过期，必须把刚挂上的 tun 再拆掉
+      Log.w('Tun', `start superseded by newer op (gen=${gen}, now=${TunController.gen}), rollback`);
+      await CoreHost.stopTun();
+      try {
+        await vpnExtension.stopVpnExtensionAbility(TunController.want('', ''));
+      } catch (e) {
+        Log.w('Tun', `rollback stop extension: ${Log.err(e as Object)}`);
+      }
+      TunController.running = false;
+      return 'superseded';
+    }
     if (tunError.length > 0) {
       Log.e('Tun', tunError);
       RuntimeStatusStore.reset(tunError);
@@ -103,10 +132,12 @@ export class TunController {
   }
 
   static async stop(): Promise<string> {
+    ++TunController.gen;
     await CoreHost.stopTun();
     // 不能因为本进程的 running=false 就跳过停扩展：应用重启后（内核/扩展仍在跑，
     // 但 UI 的静态状态已丢）用户关 TUN，扩展会继续挂着 VPN 但内核已停 → 全断网。
     try {
+      Log.i('Tun', 'stopVpnExtensionAbility begin');
       await vpnExtension.stopVpnExtensionAbility(TunController.want('', ''));
       Log.i('Tun', 'vpn extension stopped');
     } catch (e) {

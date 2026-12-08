@@ -172,6 +172,8 @@ struct TrayPanel {
   private lastIpFetch: number = 0;
   /** 出口可能已变（TUN / 节点 / 模式）时的防抖刷新 timer，避免连环事件打多个 IP 请求 */
   private ipTimer: number = -1;
+  /** 诊断用：关 TUN 后延迟清 app 代理的 timer */
+  private proxyClearTimer: number = -1;
   /** 上一次显示的节点；变化说明出口可能换了，要重拉 IP */
   private lastNode: string = '';
   private chartW: number = 300;
@@ -289,6 +291,10 @@ struct TrayPanel {
     if (this.ipTimer !== -1) {
       clearTimeout(this.ipTimer);
       this.ipTimer = -1;
+    }
+    if (this.proxyClearTimer !== -1) {
+      clearTimeout(this.proxyClearTimer);
+      this.proxyClearTimer = -1;
     }
     this.stopStreams();
   }
@@ -458,10 +464,33 @@ struct TrayPanel {
 
   /** TUN 开：app 请求走本地 mixed-port；TUN 关：清空，直连真实出口。 */
   private syncAppProxy(): void {
+    if (!this.tunOn || this.proxyPort <= 0) {
+      // 诊断：把「清空 app 代理」推迟 1.2s，与主进程停 VPN 的时间错开，
+      // 便于判断面板收起到底跟哪一步相关（日志 20:36:23.582 清代理 → .600 面板 hide）。
+      if (this.proxyClearTimer !== -1) {
+        clearTimeout(this.proxyClearTimer);
+      }
+      this.proxyClearTimer = setTimeout((): void => {
+        this.proxyClearTimer = -1;
+        Log.i('TrayPanel', 'deferred app proxy clear');
+        this.applyAppProxy(false);
+      }, 1200);
+      return;
+    }
+    // TUN 又开了：撤销排队中的清代理，否则 1.2s 后把代理清掉
+    if (this.proxyClearTimer !== -1) {
+      clearTimeout(this.proxyClearTimer);
+      this.proxyClearTimer = -1;
+    }
+    this.applyAppProxy(true);
+  }
+
+  private applyAppProxy(on: boolean): void {
     try {
-      if (!this.tunOn || this.proxyPort <= 0) {
+      if (!on || this.proxyPort <= 0) {
         const empty: connection.HttpProxy = { host: '', port: 0, exclusionList: [] };
         connection.setAppHttpProxy(empty);
+        Log.i('TrayPanel', 'app proxy cleared');
         return;
       }
       const proxy: connection.HttpProxy = {
@@ -470,6 +499,7 @@ struct TrayPanel {
         exclusionList: ['127.0.0.1', 'localhost'],
       };
       connection.setAppHttpProxy(proxy);
+      Log.i('TrayPanel', `app proxy -> 127.0.0.1:${this.proxyPort}`);
     } catch (e) {
       Log.w('TrayPanel', `sync app proxy failed: ${Log.err(e as Object)}`);
     }

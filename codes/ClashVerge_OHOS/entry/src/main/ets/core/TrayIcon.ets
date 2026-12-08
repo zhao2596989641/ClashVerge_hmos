@@ -32,6 +32,15 @@ export class TrayIcon {
   private trayEvent: string = 'main_window';
   /** 当前 TUN 状态（重装托盘/重新解析图标时要用） */
   private tunState: boolean = false;
+  /**
+   * 串行化 + 合并图标刷新。
+   *
+   * `refresh()` 内部要异步解码两张 PNG，连续切换 TUN 时多次调用会并发，
+   * 先发起的可能后完成，最终把旧状态刷回去（「关了 TUN 图标还是紫的」）。
+   * 这里只保留「最新想要的状态」，循环刷到不再变化为止。
+   */
+  private desiredTun: boolean | null = null;
+  private refreshing: boolean = false;
 
   static get(): TrayIcon {
     if (TrayIcon.instance === null) {
@@ -175,14 +184,50 @@ export class TrayIcon {
    */
   async refresh(tunOn: boolean): Promise<void> {
     this.tunState = tunOn;
+    this.desiredTun = tunOn;
+    if (this.refreshing) {
+      Log.i('Tray', `icon refresh queued tun=${tunOn}`);
+      return;
+    }
+    this.refreshing = true;
+    try {
+      while (this.desiredTun !== null) {
+        const target: boolean = this.desiredTun;
+        this.desiredTun = null;
+        await this.applyIcon(target);
+      }
+    } finally {
+      this.refreshing = false;
+    }
+  }
+
+  /** 真正更新一次状态栏图标；`1010710003 调用过于频繁` 时退避重试 */
+  private async applyIcon(tunOn: boolean): Promise<void> {
     const ctx = this.ctx;
     if (!this.added || ctx === null) {
       return;
     }
     try {
       const icons = await this.resolveIcons(tunOn);
-      statusBarManager.updateStatusBarIcon(ctx, icons);
-      Log.i('Tray', `icon refreshed tun=${tunOn}`);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          statusBarManager.updateStatusBarIcon(ctx, icons);
+          Log.i('Tray', `icon refreshed tun=${tunOn}`);
+          return;
+        } catch (inner) {
+          const err = inner as BusinessError;
+          if (err.code === 1010710003 && attempt < 2) {
+            Log.w('Tray', `icon refresh throttled, retry ${attempt + 1} in 300ms`);
+            await new Promise<void>((resolve: () => void) => {
+              setTimeout(() => {
+                resolve();
+              }, 300);
+            });
+            continue;
+          }
+          throw inner as Error;
+        }
+      }
     } catch (e) {
       Log.w('Tray', `refresh icon failed: ${Log.err(e as Object)}`);
     }

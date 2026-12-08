@@ -410,19 +410,62 @@
   | 网络事件 | `vpn is available` 41.446 | `vpn is lost` 44.296 → hide 44.297（**1ms**） |
   | 面板恢复 | 43.415 `page show again`（1.2s 后系统自动 restore） | **无恢复** |
 
-- 根因：面板（StatusBarViewExtensionAbility）与主进程是两个进程。关 TUN 时
-  `TunController.stop()` 停 VPN → 系统广播 `CONNECTIVITY_CHANGE(vpn is lost)` → 系统 dismiss
-  下拉面板（1ms 强相关）；而 `syncTrayIcon()`（`updateStatusBarIcon`）在 hide **之后**才执行，
-  系统不再 restore，菜单就缩起不回来。开 TUN 顺序相反：图标更新先触发 hide，
-  系统 1.2s 后自动 restore，所以用户感觉「开 TUN 菜单不缩」。
-  两次 icon update 都伴随系统 `16000078 Multi-instance is not supported`（面板打开时更新图标被拒，
-  这正是 dismiss 的来源）。
-- 修复：`toggleTun()` 关 TUN 分支把 `syncTrayIcon()` 提到 `TunController.stop()` 之前并 await，
-  让 dismiss→restore 发生在 VPN 断开之前，复用开 TUN 的 hide→restore 路径；
-  去掉 stop 之后的重复刷新。`syncTrayIcon()` 改为返回 Promise 以便按序等待。
-- 状态：✅ 代码（HAP 重编）/ ❓ 真机
-- 验证判据（真机）：关 TUN 后菜单短暂闪一下但 1 秒内自动恢复展开；
-  日志里 `icon refreshed tun=false` 应出现在 `vpn is lost` / `onPageHide` **之前**。
+- ⚠️ 第一次修复（`8583f10`：把 `syncTrayIcon()` 提到 `TunController.stop()` 之前）**真机无效**
+  （主人 2026-12-08 20:36 复测仍收起）。
+- 2026-12-08 20:36 复测日志（面板 pid 34004 / 主进程 app.log）修正了认知：
+
+  | 时刻 | 事件 |
+  |---|---|
+  | 20:36:23.550 | 面板 `tun command sent: false` |
+  | 20:36:23.566 | 主进程 `[Tray] icon refreshed tun=false`（只差 15ms，已提前） |
+  | 20:36:23.567 | `[CoreHost] tun stop requested` |
+  | 20:36:23.581 | `[Tun] vpn extension stopped` |
+  | 20:36:23.582 | `[Http] app http proxy cleared (tun off)` |
+  | 20:36:23.586 | 面板 `state pushed` |
+  | 20:36:23.600 | 面板 `onPageHide`（收起） |
+
+- 对照实验（同一份日志）：连点「全局 / 直连 / 全局 / 规则」四次，面板**都不收**；
+  开 TUN 两次也不收。说明不是面板自身状态刷新，锁定在关 TUN 分支。
+- 排除项：**2in1 没有「VPN 钥匙图标」**（主人确认；文档那句是通用设备描述，不适用于 2in1），
+  因此「VPN 图标消失导致状态栏重排收面板」的假设作废。
+- 当前状态：🔧 诊断中。本版（`d8b5af4` 待提交）把「清 app 级代理」延后 1.2s，
+  目的是把「清代理」与「停 VPN」在时间上错开；同时加了
+  `stopVpnExtensionAbility begin/end`、`deferred app http proxy clear` 打点。
+  复测后看 `onPageHide` 紧跟哪一条即可定位。
+- 真机判据：若面板仍收，导出日志里 `onPageHide` 之前最后一条是 `stopVpnExtensionAbility end`
+  还是 `deferred app http proxy clear`。
+
+### BUG-306 托盘图标与 TUN 开关不同步（关了 TUN 图标还是紫的，或反之）
+
+- 位置：`core/TunController.ets` 的 `start()/stop()`、`core/TrayIcon.ets` 的 `refresh()`。
+- 现象（主人真机反馈 2026-12-08）：快速切换 TUN 时，托盘图标偶尔与开关状态不一致。
+- 日志实锤（`clash-verge-logs-20261208-204521` 的 app.log）：
+
+  ```
+  12:42:52.002  [Ability] tray command: tun-on
+  12:42:52.035  [CoreHost] tun request sent
+  12:42:52.618  [Ability] tray command: tun-off      ← 0.6s 后又点了关
+  12:42:52.625  [Tray] icon refreshed tun=false
+  12:42:52.641  [Tun] vpn extension stopped
+  12:42:52.644  [CoreHost] tun is up (child)         ← 上一次 start 的异步结果此刻才回来
+  12:42:52.645  [Tun] tun up, profile=...
+  12:42:52.728  [Background] continuous task started  ← 上一次 start 的后半段还在跑
+  ```
+
+- 根因一：`TunController.start()` 与 `stop()` 没有串行化。快速「开→关」时，start 的
+  `await CoreHost.startTun()` 晚于 stop 返回，把 `running` 重新置 true，而 VPN 扩展已经被停掉。
+- 根因二：`TrayIcon.refresh()` 内部异步解码两张 PNG，多次调用会并发，先发起的可能后完成，
+  把旧状态刷回去；另外历史日志出现过 `1010710003 The API is being called too frequently`
+  （2026-12-07 13:38:21），被系统丢弃后不会自愈。
+- 修复：
+  - `AppBridge` 增加 `tunOpChain`，托盘/热键的 TUN 切换全部串行执行；
+  - `TunController` 增加 `gen` 操作代号，start 完成时发现被更新的 stop 取代就回滚（`CoreHost.stopTun()` + 停扩展）；
+    `running && connected()` 才算已开，脏 `running` 会触发重启；
+  - `TrayIcon.refresh()` 改为「最新状态优先」的串行循环，`1010710003` 退避 300ms 重试两次；
+  - `toggleTun` 结束后 0.8s / 2.5s 各补刷一次图标，抵消系统丢弃更新。
+- 状态：✅ 代码（HAP `76,435,142 B`，2026-12-08 21:21）/ ❓ 真机
+- 验证判据（真机）：快速连点 TUN 开关 5 次以上，最终图标与最后状态一致；
+  日志中 `tun is up` 不应出现在 `vpn extension stopped` 之后（除非紧跟 rollback 日志）。
 
 ### BUG-303 `vpn-status.json` 双进程读改写竞争
 

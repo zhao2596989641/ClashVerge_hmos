@@ -73,6 +73,18 @@ export class AppBridge {
   /** 从「转到设置」回来后的短时状态检测；不是常驻轮询 */
   private static autoStartWatch: number = -1;
 
+  /**
+   * TUN 开关串行队列。
+   *
+   * 快速连点「开→关」时，`TunController.start()` 的异步后半段会晚于 stop 落地，
+   * 把 running 又置回 true（日志 2026-12-08 12:42:52.644 `tun is up` 在
+   * `vpn extension stopped` 之后），于是图标和真实状态对不上。
+   * 所有 TUN 切换都排进这条链，保证 start/stop 不交叉。
+   */
+  private static tunOpChain: Promise<void> = Promise.resolve();
+  /** 关 TUN 后延迟清 app 级代理的 timer（见 toggleTun 里的说明） */
+  private static proxyClearTimer: number = -1;
+
   static install(bridge: JsBridge, context: common.UIAbilityContext): void {
     AppBridge.context = context;
     AppBridge.activeBridge = bridge;
@@ -677,9 +689,32 @@ export class AppBridge {
     const patch: Record<string, Object | null> = {};
     patch['enable_tun_mode'] = enable;
     verge.patch(patch);
-    AppBridge.toggleTun(enable, verge).catch((e: Object) => {
+    AppBridge.enqueueTunOp(enable, verge);
+  }
+
+  /** 把一次 TUN 切换排进串行队列（重复点击按顺序执行，最终态以最后一次为准） */
+  private static enqueueTunOp(enable: boolean, verge: VergeConfig): void {
+    Log.i('Tray', `tun op queued: ${enable ? 'on' : 'off'}`);
+    AppBridge.tunOpChain = AppBridge.tunOpChain.then((): Promise<void> => {
+      return AppBridge.toggleTun(enable, verge);
+    }).catch((e: Object): void => {
       Log.w('Tray', `set tun from tray failed: ${Log.err(e)}`);
     });
+  }
+
+  /**
+   * TUN 切换完成后补刷两次图标。
+   *
+   * `updateStatusBarIcon` 是「尽力而为」：面板/系统忙时可能被丢弃
+   * （历史日志出现过 1010710003 调用过于频繁），一次失败就会留下旧图标。
+   */
+  private static scheduleTrayReconcile(): void {
+    setTimeout((): void => {
+      AppBridge.syncTrayIcon();
+    }, 800);
+    setTimeout((): void => {
+      AppBridge.syncTrayIcon();
+    }, 2500);
   }
 
   /** 托盘面板改完核心/TUN 后通知主界面重新拉配置（面板是独立扩展进程，不能直接 emit）。 */
@@ -952,9 +987,7 @@ export class AppBridge {
       const patch: Record<string, Object | null> = {};
       patch['enable_tun_mode'] = next;
       verge.patch(patch);
-      AppBridge.toggleTun(next, verge).catch((e: Object) => {
-        Log.w('Hotkey', `toggle tun failed: ${Log.err(e)}`);
-      });
+      AppBridge.enqueueTunOp(next, verge);
       return;
     }
     if (action === 'clash_mode_rule' || action === 'clash_mode_global' || action === 'clash_mode_direct') {
@@ -1112,6 +1145,11 @@ export class AppBridge {
       return;
     }
     if (enable) {
+      // 取消上一次关 TUN 排队中的「清代理」，否则 1.2s 后会把刚设好的代理又清掉
+      if (AppBridge.proxyClearTimer !== -1) {
+        clearTimeout(AppBridge.proxyClearTimer);
+        AppBridge.proxyClearTimer = -1;
+      }
       // ⚠️ 必须在 RuntimeConfig.write / ensureStarted 之前：那两步会重载内核
       await AppBridge.persistLiveMode();
       const current = ProfileStore.current();
@@ -1146,13 +1184,25 @@ export class AppBridge {
         });
       }, 1200);
     }
-    AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
-    // 托盘图标：开 TUN 在这里刷（start 之后唯一一次，触发 hide→系统自动 restore）；
-    // 关 TUN 已在上面 stop 之前刷过，这里不再重复 —— 否则 stop 后 updateStatusBarIcon
-    // 落在面板 hide 之后，又变回"点了关闭菜单缩起不恢复"。
     if (enable) {
-      AppBridge.syncTrayIcon();
+      AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
+    } else {
+      // 诊断用：关 TUN 时把「清 app 级代理」推迟 1.2s。
+      // 日志显示面板收起紧随 `app http proxy cleared (tun off)`（20:36:23.582 → .600），
+      // 需要区分是「清代理」还是「停 VPN」触发的，所以把两者在时间上错开。
+      if (AppBridge.proxyClearTimer !== -1) {
+        clearTimeout(AppBridge.proxyClearTimer);
+      }
+      AppBridge.proxyClearTimer = setTimeout((): void => {
+        AppBridge.proxyClearTimer = -1;
+        Log.i('Tray', 'deferred app http proxy clear (tun off)');
+        AppBridge.syncAppHttpProxy(AppBridge.verge === null ? 0 : AppBridge.verge.getNumber('verge_mixed_port', 7890));
+      }, 1200);
     }
+    // 托盘图标：刷新内部已串行化 + 合并 + 节流重试，连续切换不会乱序
+    AppBridge.syncTrayIcon();
+    // 再补刷两次：系统可能丢弃某次 updateStatusBarIcon，补刷保证最终图标与状态一致
+    AppBridge.scheduleTrayReconcile();
     // 让前端重新拉运行态/配置；TUN 开关读的是 verge.enable_tun_mode，必须同时刷新
     AppBridge.notifyClashConfigChanged();
   }
