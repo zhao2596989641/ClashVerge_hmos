@@ -327,13 +327,21 @@ export class AppBridge {
     });
   }
 
-  /** 按当前 TUN 状态刷新托盘图标（自定义图 / TUN 状态图） */
-  static syncTrayIcon(): void {
+  /**
+   * 按当前 TUN 状态刷新托盘图标（自定义图 / TUN 状态图）。
+   *
+   * BUG-305：返回 Promise 供 TUN 切换处 await —— 图标刷新必须在停 VPN 之前**完成**。
+   * 面板打开时 updateStatusBarIcon 会 dismiss 下拉面板，而系统随后会自动 restore；
+   * 让这条 dismiss 发生在 VPN 断开之前，关 TUN 就能复用开 TUN 的 hide→restore 路径。
+   */
+  static async syncTrayIcon(): Promise<void> {
     const cfg = AppBridge.verge;
     const tunOn = cfg !== null && cfg.getBool('enable_tun_mode', false) && TunController.isRunning();
-    TrayIcon.get().refresh(tunOn).catch((e: Object) => {
-      Log.w('Tray', `refresh icon failed: ${Log.err(e)}`);
-    });
+    try {
+      await TrayIcon.get().refresh(tunOn);
+    } catch (e) {
+      Log.w('Tray', `refresh icon failed: ${Log.err(e as Object)}`);
+    }
   }
 
   // ---------------- 应用 / 系统 ----------------
@@ -1122,6 +1130,11 @@ export class AppBridge {
       // 开 TUN 会整核重载 → 分组选择回到订阅默认值，把用户手选的节点补回去
       AppBridge.replaySelections();
     } else {
+      // BUG-305：先刷图标（面板仍开着），让 dismiss→restore 发生在 VPN 断开之前。
+      // 日志：开 TUN 时 icon update(42.152) → hide(42.185) → 系统 1.2s 后 restore(43.415)；
+      // 关 TUN 时 vpn is lost(44.296) → hide(44.297) → 无 restore。把 icon update 提到 stop 前，
+      // 让关 TUN 复用开 TUN 的 hide→restore 路径。
+      await AppBridge.syncTrayIcon();
       await TunController.stop();
       // 关 TUN 时把"释放长时任务"往后挪 1.2s：
       // 主人在托盘面板里点关闭，面板会跟着消失（疑似停掉 VPN 扩展 + 释放长时任务后，
@@ -1134,8 +1147,12 @@ export class AppBridge {
       }, 1200);
     }
     AppBridge.syncAppHttpProxy(verge.getNumber('verge_mixed_port', 7890));
-    // 托盘图标：TUN 开/关要换成对应图标（未配置自定义图时用默认图标）
-    AppBridge.syncTrayIcon();
+    // 托盘图标：开 TUN 在这里刷（start 之后唯一一次，触发 hide→系统自动 restore）；
+    // 关 TUN 已在上面 stop 之前刷过，这里不再重复 —— 否则 stop 后 updateStatusBarIcon
+    // 落在面板 hide 之后，又变回"点了关闭菜单缩起不恢复"。
+    if (enable) {
+      AppBridge.syncTrayIcon();
+    }
     // 让前端重新拉运行态/配置；TUN 开关读的是 verge.enable_tun_mode，必须同时刷新
     AppBridge.notifyClashConfigChanged();
   }

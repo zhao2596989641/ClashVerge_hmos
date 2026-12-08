@@ -396,6 +396,34 @@
 - ⚠️ 后续跟进上游时注意：这是**我们对内核的唯一一处源码修改**（`iface.go`），
   升级 mihomo 版本需要重新打这个补丁。
 
+### BUG-305 托盘面板点「关闭 TUN」后菜单自动缩起（开 TUN 不会）
+
+- 位置：`bridge/AppBridge.ets` 的 `toggleTun()` / `syncTrayIcon()`。
+- 现象（真机 2026-12-08 17:46 日志）：左键托盘菜单点开关，
+  **关 TUN 后菜单自动收起**（像点了别处），**开 TUN 后菜单保持**。
+- 日志证据（同一秒内两次点击，进程 38447=面板 / 37899=主进程）：
+
+  | 时刻 | 开 TUN | 关 TUN |
+  |---|---|---|
+  | 图标更新 | `icon refreshed tun=true` 42.152 | `icon refreshed tun=false` 44.356 |
+  | 面板 hide | 42.185（图标更新后 33ms） | 44.297 |
+  | 网络事件 | `vpn is available` 41.446 | `vpn is lost` 44.296 → hide 44.297（**1ms**） |
+  | 面板恢复 | 43.415 `page show again`（1.2s 后系统自动 restore） | **无恢复** |
+
+- 根因：面板（StatusBarViewExtensionAbility）与主进程是两个进程。关 TUN 时
+  `TunController.stop()` 停 VPN → 系统广播 `CONNECTIVITY_CHANGE(vpn is lost)` → 系统 dismiss
+  下拉面板（1ms 强相关）；而 `syncTrayIcon()`（`updateStatusBarIcon`）在 hide **之后**才执行，
+  系统不再 restore，菜单就缩起不回来。开 TUN 顺序相反：图标更新先触发 hide，
+  系统 1.2s 后自动 restore，所以用户感觉「开 TUN 菜单不缩」。
+  两次 icon update 都伴随系统 `16000078 Multi-instance is not supported`（面板打开时更新图标被拒，
+  这正是 dismiss 的来源）。
+- 修复：`toggleTun()` 关 TUN 分支把 `syncTrayIcon()` 提到 `TunController.stop()` 之前并 await，
+  让 dismiss→restore 发生在 VPN 断开之前，复用开 TUN 的 hide→restore 路径；
+  去掉 stop 之后的重复刷新。`syncTrayIcon()` 改为返回 Promise 以便按序等待。
+- 状态：✅ 代码（HAP 重编）/ ❓ 真机
+- 验证判据（真机）：关 TUN 后菜单短暂闪一下但 1 秒内自动恢复展开；
+  日志里 `icon refreshed tun=false` 应出现在 `vpn is lost` / `onPageHide` **之前**。
+
 ### BUG-303 `vpn-status.json` 双进程读改写竞争
 
 - 位置：`core/RuntimeStatus.ets` 由主进程与 VPN 扩展都做「读→改→整对象写」；

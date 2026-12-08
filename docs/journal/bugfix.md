@@ -403,3 +403,33 @@
   `iface: enumerate interfaces failed (...), degrade to empty cache` 的 warn；
   B 站播放不再频繁重连、华为推送恢复正常。
 - 顺手：`.gitignore` 补 `codes/ClashVerge_OHOS/logs/`（真机日志包目录此前未忽略）。
+
+## 2026-12-08 18:15 · BUG-305 托盘面板关 TUN 后菜单自动缩起
+
+- 来源：主人导出日志包 `codes/ClashVerge_OHOS/logs/export-20261208-174659.tar.gz`
+  （hilog-app.txt / app.log / core.log），复现「左键托盘菜单点关闭 TUN → 菜单自动缩起，
+  点开 TUN 不会」。
+- 分析：面板（进程 38447 statusBarView）与主进程（37899）是两个进程。
+  同一秒内两次点击的 hilog 时序对比（关键证据）：
+
+  | | 开 TUN | 关 TUN |
+  |---|---|---|
+  | 图标更新 | `icon refreshed tun=true` 42.152 | `icon refreshed tun=false` 44.356 |
+  | 面板 hide | 42.185（图标更新后 33ms） | 44.297 |
+  | 网络变化 | `vpn is available` 41.446 | `vpn is lost` 44.296 → hide 44.297（1ms） |
+  | 恢复 | 43.415 `page show again`（1.2s 后） | **无** |
+
+  两次 icon update 都伴随系统 `16000078 Multi-instance is not supported` +
+  `The size of the pixelmap exceeds the limit` —— 面板打开时 `updateStatusBarIcon` 被拒并 dismiss 弹窗。
+  关 TUN 的 dismiss 元凶是 `vpn is lost` 广播（1ms 强相关），且 icon update 落在 hide 之后，
+  系统不再 restore，所以菜单缩起不回来；开 TUN 顺序相反（icon update 先触发 hide，
+  系统 1.2s 后自动 restore），所以用户感觉「开 TUN 菜单不缩」。
+- 修复：`bridge/AppBridge.ets`
+  - `syncTrayIcon()` 改 `async`，返回 Promise 供按序 await。
+  - `toggleTun()` 关 TUN 分支：`await syncTrayIcon()` 提到 `TunController.stop()` 之前，
+    让 dismiss→restore 发生在 VPN 断开之前，复用开 TUN 的 hide→restore 路径。
+  - 末尾刷新改为 `if (enable)`，去掉关 TUN 在 stop 之后的重复刷新（那正是缩起的直接原因）。
+- 验证：`sh scripts/build-hap.sh` ✅ BUILD SUCCESSFUL（39s），
+  HAP `76,428,932 B`（18:13，md5 `f7560f27…`），`ets/modules.abc` 含 `syncTrayIcon` ✅。
+  真机 ❓：装机后关 TUN，菜单应短暂闪一下后 1 秒内自动恢复展开；
+  日志 `icon refreshed tun=false` 应在 `vpn is lost` / `onPageHide` 之前。
