@@ -217,3 +217,16 @@
 - 判定：`2b677c3` 的「boot ok 广播 + unavailable 1s 快重试 + IP 卡 5s 自救」三件套生效，冷启动 10s+ 空数据问题闭环。
 - 结论沉淀：本项目启动性能瓶颈**不在进程孵化/UI/内核**（实测 ~1.9s），而在**前端首拉撞上内核监听前的竞态 + 退避过长**。以后遇到「启动后数据迟迟不出来」，先查前端查询的重试/轮询配置，不要先怀疑内核。
 - 未做（不阻塞）：ArkTS 侧 `verge://run-state-changed` 仍无发射者（前端靠 30s store 兜底轮询），留给批次 C。
+
+## 2026-12-27 18:2x · GitCode 发行版 v2.6.0（首次发布 signed/unsigned）
+
+- 目标：按主人要求，参考哔哩哔哩新项目（`bilibili_PC/docs/PLAYBOOK.md` §七）的 GitCode 发行版流程，把当前项目最新安装包上传到 GitCode 发行版，按版本号命名（2.6.0）。
+- 产物：tag `v2.6.0`（指向 `332506c`）；发行版 `v2.6.0`，标题 **`2.6.0`**；附件
+  `2.6.0-signed.hap`（76,445,555 B / sha256 `7b3458ae…` / asset 499402）与
+  `2.6.0-unsigned.hap`（76,062,170 B / sha256 `20f04e66…` / asset 499400）——源文件为
+  2026-12-27 12:14 构建的 `entry-default-signed/unsigned.hap`（BUG-201 修复版）。
+- 验证：Release API 返回的 size/digest 与本地一致；带 token 的 attach 下载 206。
+- ⚠️ 发现：`ClashVerge_hmos` 仓库对**匿名访问**返回 404（仓库页）/ 403（发行版直链）/
+  404（匿名 Release API），而 `BilibiliPC_hmos` / `Motrix_hmos` 等其他仓库匿名 200 正常。
+  疑 GitCode 平台侧对该仓库做了限制/隐藏（Clash 属代理类内容）；待主人网页端确认。
+- 未做：未改业务代码。
