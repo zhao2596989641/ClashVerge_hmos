@@ -205,6 +205,11 @@ git push gitcode main
 > CONNECT 能建立（200），但随后 SSH 握手被远端关闭（`kex_exchange_identification: Connection closed by remote host`）。
 > **直连 `ssh.github.com:443` 反而可用**（已实测认证成功并推送）。
 > 首选直连；直连不通时再试下面的桥。
+>
+> ⚠️ **2026-12-27 更新**：直连 `ssh.github.com:443` 能建立 TCP，但 KEX 卡在
+> `expecting SSH2_MSG_KEX_ECDH_REPLY`（换 curve25519 也一样，超过 4 分钟无响应）；
+> **下面的 HTTP CONNECT 桥（经 127.0.0.1:7890）恢复可用**，实测认证 + 推送成功（0.5s 完成握手）。
+> 直连不通时直接用桥。
 
 > ⚠️ **2026-12-07 晚补充**：ssh 命令默认**不读 `~/.ssh/config`** 时（本沙箱 dsh HOME 下
 > `Bad owner or permissions` 或干脆不加载），两种修法：
