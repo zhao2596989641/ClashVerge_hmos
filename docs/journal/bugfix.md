@@ -452,3 +452,24 @@
 - 构建：`sh scripts/build-hap.sh` ✅（59s），HAP 76,435,142 B（21:21，md5 d8b5af49…）。
   真机 ❓：快速连点 TUN 后图标应与最终状态一致；关 TUN 若仍收面板，
   看 `onPageHide` 前最后一条是 `stopVpnExtensionAbility end` 还是 `deferred app http proxy clear`。
+
+## 2026-12-27 12:16 · BUG-201 主页 IP 卡报 `Cannot read properties of undefined (reading 'trim')`
+
+- 来源：主人截图 + 日志包 `logs/clash-verge-logs-20261227-120710.zip`。
+  主页 IP 信息卡红字报 `Cannot read properties of undefined (reading 'trim')`，
+  而托盘菜单 IP 正常。
+- 根因：mihomo `/configs` 原始键是 kebab-case（`mixed-port` / `bind-address` / `allow-lan`），
+  前端 `BaseConfig`（ts-rs 生成）是 camelCase（`mixedPort` / `bindAddress` / `allowLan`）。
+  `plugin:mihomo|get_base_config` 之前把原始 JSON 直接透传。
+  上游 `getIpInfo()` → `resolveIpProxy()` 解构 `bindAddress` 得到 undefined，
+  `getProxyHost()` 里 `bindAddress.trim()` 抛 TypeError。
+  `resolveIpProxy()` 在 IP 服务重试循环之外调用，所以错误原样冒到卡片上。
+  托盘菜单走 `TrayPanel.ets` 自己的 `HttpClient`，不经过 getBaseConfig，所以正常。
+  回归引入：`7e79c59`（上游批次 A+B）整取后新增 `resolveIpProxy`。
+- 修复：`bridge/MihomoBridge.ets`
+  - 新增 `toCamelCase()` / `camelizeConfig()`，`get_base_config` 返回前递归把响应的
+    kebab-case 键归一化成 camelCase（原始键同时保留）；
+  - 内核没起来时的兜底对象改用 camelCase 键，并补 `allowLan` / `bindAddress` / `authentication`。
+- 验证：`sh scripts/build-hap.sh` ✅ BUILD SUCCESSFUL；HAP 76,445,555 B（2026-12-27 12:14，
+  md5 ac59194f…），`ets/modules.abc` 含 `camelizeConfig` / `toCamelCase` ✅。真机 ❓
+- 真机判据：主页 IP 卡不再报 trim 错误，能正常显示节点出口 IP。

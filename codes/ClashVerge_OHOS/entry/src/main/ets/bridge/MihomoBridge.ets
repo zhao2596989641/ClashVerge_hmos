@@ -186,6 +186,66 @@ export class MihomoBridge {
     return {};
   }
 
+  /** kebab-case → camelCase（`mixed-port` → `mixedPort`） */
+  private static toCamelCase(key: string): string {
+    let out = '';
+    let upper = false;
+    for (let i = 0; i < key.length; i++) {
+      const ch = key.charAt(i);
+      if (ch === '-') {
+        upper = true;
+        continue;
+      }
+      out += upper ? ch.toUpperCase() : ch;
+      upper = false;
+    }
+    return out;
+  }
+
+  /**
+   * 递归把 `/configs` 响应的 kebab-case 键名归一化成 camelCase。
+   *
+   * 为什么必须做：mihomo `/configs` 原始键是 `mixed-port` / `bind-address` / `allow-lan`，
+   * 而前端 `BaseConfig`（ts-rs 生成）是 `mixedPort` / `bindAddress` / `allowLan`。
+   * 上游 `getIpInfo()` → `resolveIpProxy()` 读 `bindAddress` 得到 undefined，
+   * `getProxyHost()` 里 `bindAddress.trim()` 直接抛 TypeError，
+   * 首页 IP 卡就显示 "Cannot read properties of undefined (reading 'trim')"。
+   * `resolveIpProxy()` 在重试循环之外调用，所以错误原样冒到卡片上。
+   * 见 docs/KNOWN-ISSUES.md BUG-201。
+   *
+   * 原始键同时保留：避免还有消费方按旧 kebab-case 读取。
+   */
+  private static camelizeConfig(value: Object | null): Object | null {
+    if (value === null || value === undefined) {
+      return null;
+    }
+    if (Array.isArray(value)) {
+      const list = value as Object[];
+      const out: Object[] = [];
+      for (let i = 0; i < list.length; i++) {
+        out.push(MihomoBridge.camelizeConfig(list[i]) as Object);
+      }
+      return out;
+    }
+    if (typeof value === 'object') {
+      const src = value as Record<string, Object | null>;
+      const dst: Record<string, Object | null> = {};
+      const keys = Object.keys(src);
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i];
+        const camel = MihomoBridge.toCamelCase(key);
+        const item = src[key];
+        const normalized = MihomoBridge.camelizeConfig(item === undefined ? null : item);
+        dst[key] = normalized;
+        if (camel !== key) {
+          dst[camel] = normalized;
+        }
+      }
+      return dst;
+    }
+    return value;
+  }
+
   static install(bridge: JsBridge, secret: string): void {
     MihomoBridge.secret = secret;
 
@@ -334,14 +394,21 @@ export class MihomoBridge {
     bridge.register('plugin:mihomo|get_base_config', async (): Promise<Object | null> => {
       const parsed = MihomoBridge.parse(await MihomoBridge.call(http.RequestMethod.GET, '/configs', ''));
       if (parsed !== null) {
-        return parsed;
+        // mihomo 原始键是 kebab-case，前端 BaseConfig 类型是 camelCase —— 必须归一化，
+        // 否则 resolveIpProxy 的 bindAddress.trim() 会抛 TypeError（主页 IP 卡报错）。
+        return MihomoBridge.camelizeConfig(parsed);
       }
+      // 内核没起来时的兜底：直接用前端 BaseConfig 的 camelCase 键
+      // （bindAddress 必须有值，resolveIpProxy 会对它调 .trim()）
       const fallback: Record<string, Object | null> = {};
       fallback['port'] = 0;
-      fallback['socks-port'] = 0;
-      fallback['mixed-port'] = 7890;
+      fallback['socksPort'] = 0;
+      fallback['mixedPort'] = 7890;
       fallback['mode'] = 'rule';
-      fallback['log-level'] = 'info';
+      fallback['logLevel'] = 'info';
+      fallback['allowLan'] = false;
+      fallback['bindAddress'] = '127.0.0.1';
+      fallback['authentication'] = [];
       return fallback;
     });
 

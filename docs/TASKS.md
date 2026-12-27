@@ -41,6 +41,7 @@
 | BUG-304 | P0 | ✅ 已完成 | bugfix | UDP 直连全失败（鸿蒙禁 netlink）→ 国内 App「像在走代理」 | iface.getCache 降级为空缓存；内核重编 + HAP | — | KNOWN-ISSUES BUG-304；HAP 76,428,891 B（12-08 15:09） |
 | BUG-305 | P2 | 🔧 进行中 | bugfix | 托盘面板点「关闭 TUN」后菜单自动缩起（开 TUN 不会） | 第一次修（8583f10）真机无效；已锁定在关 TUN 分支，正在错开「清代理/停 VPN」定位 | — | KNOWN-ISSUES BUG-305 |
 | BUG-306 | P2 | 🔧 进行中 | bugfix | 托盘图标与 TUN 开关不同步（快速切换后图标配色不对） | TUN 操作串行队列 + gen 回滚；图标刷新串行合并 + 节流重试 + 结束补刷 | — | KNOWN-ISSUES BUG-306；HAP 76,435,142 B（12-08 21:21） |
+| BUG-201 | P1 | ✅ 已完成 | bugfix | `getBaseConfig` 返回 kebab-case，主页 IP 卡报 `reading 'trim'` | `get_base_config` 递归 kebab→camel 归一化；兜底补 bindAddress 等字段 | — | KNOWN-ISSUES BUG-201；HAP 76,445,555 B（12-27 12:14） |
 | UP-START | P0 | ✅ 已完成 | upstream | 冷启动前端数据 10s+ 空窗（主人反馈：订阅/节点/IP 要等 10 多秒） | 节点列表内核就绪后 1–2s 出现；IP 红色报错 ≤6s 自愈；真机复测通过 | — | `2b677c3` `7b3c9d1` |
 | FEAT-002 | P1 | ✅ 已完成 | bugfix | 一键导出日志：应用内导出 zip + 主机侧收集脚本 | 设置页有「导出日志」；`scripts/export-logs.sh` 可用；文档见 ENV §4.1 | — | HAP 76,076,525 B（2026-12-01 22:15） |
 | BUG-019 | P1 | ✅ 已完成 | bugfix | 「优先使用系统标题栏」误判不支持，实际可支持 | 真配置 + WindowChrome + shim 模式切换 | — | `KNOWN-ISSUES` BUG-116 |

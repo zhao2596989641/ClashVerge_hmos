@@ -312,15 +312,22 @@
 
 ## P2 — 功能缺失 / 契约不一致 / 体验
 
-### BUG-201 `getBaseConfig` 返回 kebab-case，前端类型是 camelCase
+### BUG-201 `getBaseConfig` 返回 kebab-case，前端类型是 camelCase（→ 主页 IP 卡 TypeError）
 
-- 位置：`entry/src/main/ets/bridge/MihomoBridge.ets:294` 直接返回 mihomo `/configs` 原始键
-  （`mixed-port` / `socks-port` / `allow-lan` / `log-level`）；
-  `webapp/vendor/tauri-plugin-mihomo-api/bindings/BaseConfig.ts` 期望 `mixedPort` / `socksPort` / `allowLan` / `logLevel`。
-- 影响：`clashConfig?.mixedPort` 等字段为 undefined；目前 `useDisplayedMixedPort` 有 fallback，
-  所以多数场景只是「显示回退」，但契约是错的，后续功能会踩。
-- 建议：在 ArkTS 侧做一次 kebab→camel 归一化，或改前端类型/消费点；二选一并写测试。
-- 状态：📋 未修 ｜ Owner：bugfix
+- 位置：`entry/src/main/ets/bridge/MihomoBridge.ets` 的 `plugin:mihomo|get_base_config`
+  直接返回 mihomo `/configs` 原始键（`mixed-port` / `bind-address` / `allow-lan` / `log-level`）；
+  `webapp/vendor/tauri-plugin-mihomo-api/bindings/BaseConfig.ts` 期望
+  `mixedPort` / `bindAddress` / `allowLan` / `logLevel`。
+- 真机症状（2026-12-27 主人截图）：**主页 IP 信息卡显示红字
+  `Cannot read properties of undefined (reading 'trim')`**，而托盘菜单 IP 正常
+  （托盘走 `TrayPanel.ets` 自己的 `HttpClient`，不碰 `getBaseConfig`）。
+- 根因：上游 `getIpInfo()` → `resolveIpProxy()` 解构 `bindAddress` 得到 undefined，
+  `getProxyHost()` 的 `bindAddress.trim()` 抛 TypeError；该调用在 IP 服务重试循环**之外**，
+  错误原样冒到卡片上。回归引入点：`7e79c59` 上游批次 A+B 整取后新增 `resolveIpProxy`。
+- 修复：`get_base_config` 返回前递归做 kebab→camel 归一化（`camelizeConfig`，原始键保留），
+  兜底对象也改用 camelCase 键并补 `bindAddress` / `allowLan` / `authentication`。
+- 状态：✅ 代码（HAP 76,445,555 B，2026-12-27 12:14）/ ❓ 真机
+- 验证判据（真机）：主页 IP 卡正常显示节点出口 IP；不再出现 `trim` 报错。
 
 ### BUG-202 代理视图缺 `fixed`，图钉永不显示
 
