@@ -25,13 +25,14 @@ const formatUptime = (uptimeMs: number) => {
   return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
 }
 
+const AppUptime = () => formatUptime(useAppUptime())
+
 export const ClashInfoCard = () => {
   const { t } = useTranslation()
   const { version: clashVersion } = useClash()
   const { clashConfig } = useClashConfigData()
   const displayedMixedPort = useDisplayedMixedPort()
   const { rules } = useRulesData()
-  const uptime = useAppUptime()
   const { systemProxyAddress } = useSystemData()
   const [restarting, setRestarting] = useState(false)
 
@@ -50,9 +51,6 @@ export const ClashInfoCard = () => {
       setRestarting(false)
     }
   })
-
-  // 使用useMemo缓存格式化后的uptime，避免频繁计算
-  const formattedUptime = useMemo(() => formatUptime(uptime), [uptime])
 
   // 使用备忘录组件内容，减少重新渲染
   const cardContent = useMemo(() => {
@@ -92,7 +90,7 @@ export const ClashInfoCard = () => {
             {t('home.components.clashInfo.fields.uptime')}
           </Typography>
           <Typography variant="body2" sx={{ fontWeight: 'medium' }}>
-            {formattedUptime}
+            <AppUptime />
           </Typography>
         </Stack>
         <Divider />
@@ -111,7 +109,6 @@ export const ClashInfoCard = () => {
     clashVersion,
     displayedMixedPort,
     t,
-    formattedUptime,
     rules.length,
     systemProxyAddress,
   ])
