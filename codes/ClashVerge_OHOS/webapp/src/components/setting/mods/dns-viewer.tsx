@@ -174,7 +174,6 @@ const DEFAULT_DNS_CONFIG = {
     '*.arpa',
     'time.*.com',
     'ntp.*.com',
-    'time.*.com',
     '+.market.xiaomi.com',
     'localhost.ptlogin2.qq.com',
     '*.msftncsi.com',
