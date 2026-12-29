@@ -230,3 +230,18 @@
   404（匿名 Release API），而 `BilibiliPC_hmos` / `Motrix_hmos` 等其他仓库匿名 200 正常。
   疑 GitCode 平台侧对该仓库做了限制/隐藏（Clash 属代理类内容）；待主人网页端确认。
 - 未做：未改业务代码。
+
+## 2026-12-29 20:3x · 隐私/密钥/订阅地址检查（仓库 + 发行版 HAP）
+
+- 范围：git 当前全部跟踪文件（1660 个）、非 vendor 路径全部历史、两远端 refs、发行版 v2.6.0 的 signed/unsigned HAP。
+- 结论：
+  - 当前跟踪文件：无 GitCode token、无 SSH/签名私钥、无个人代理订阅 URL、无节点/机场名、无真实姓名/邮箱；
+    只有 docs/ENV.md 的通用路径 `/storage/Users/currentUser/.ssh/id_ed25519`（仅路径）与 GitHub 用户名
+    `zhao2596989641`（公开仓库 owner）。
+  - HAP（各 299 条目）：无 profiles.json / clash-verge.yaml / core-secret.txt / 运行日志等数据文件；
+    全量扫描无个人字符串、无订阅 URL / vless/vmess/trojan 链接、无本机路径；只有公开常量
+    （媒体解锁检测端点、上游 Disney 公开 Bearer、geo 数据源、示例 IP）。
+  - 未跟踪的 `codes/ClashVerge_OHOS/logs/`（含真机日志）被 .gitignore 忽略、从未入库。
+- ⚠️ 历史残留：首个公开快照 3310107 的 RuntimeConfig.ets 注释提到订阅分组名 `良心云`
+  （已在 ab5cd06 从当前树删除，但旧 commit 仍在两远端 main 历史中可达）；无订阅 URL、无 key。
+  待主人决定是否重写历史清除。
