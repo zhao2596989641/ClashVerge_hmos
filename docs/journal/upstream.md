@@ -262,3 +262,21 @@
 - 顺手：`MediaUnlockService.checkGemini` 的 blocked 列表去掉 HKG/MAC（对齐 `5bd2320a`）。
 - 冲突模拟：v2.6.0 → 0 冲突；dev → 6 文件 7 处（都是小冲突）。
 - 状态：待主人拍板，未动代码。
+
+## 2026-12-29 22:3x · 上游跟进实施：批次 1 + 2（纯前端）+ Gemini + 版本 2.6.1
+
+- 主人拍板：1 做、2 也做、3 尽量跟（困难则下几轮）、4 改、5 版本号跟上游 2.6.1。
+- 批次 1（`7a0a2be`）：前端同步 `c6ef6771→v2.6.0`（8 提交 37 文件，3-way 0 冲突）+ vendor
+  `tauri-plugin-mihomo-api` 升到上游引用的 `43648f00`。tsc 0 / vitest 32 / vite build 276 文件。
+- 批次 2a（`560fed4`）：`fc619270` 连接排序持久化、`b4bf71f3` 连接搜索、`58833f87` 韩语、`04327247` DNS 默认值去重。
+- 批次 2b（`1c010fa`）：`59c42892` 延迟性能（chain 部分跳过）、`0aaec2e0` 流量/日志性能（3 处手工适配）。
+- 批次 2c（`ab39064`）：`c992396a` 设置写入串行化 + `1c668502` 订阅编辑器草稿 —— 23 文件直取 dev，
+  4 个我方补丁文件 3-way 合并，`profile-more` 1 处冲突（保留 `isScript` + 新返回语义），
+  `createMemberResolver` 手工移植；tsc 0 / vitest 32。
+- Gemini：`MediaUnlockService.checkGemini` blocked 去掉 `HKG`/`MAC`（对齐 `5bd2320a`）。
+- 版本：`AppScope/app.json5` → `2.6.1` / `versionCode 2610000`（2.6.0→2600000 同一 ×10⁶ 规则）。
+- 构建：web ✅ 276 文件；HAP ✅ 76,445,561 B（22:29，md5 `e19499a9…`，sha256 `18d3772c…`），unsigned 76,062,202 B。
+- 推迟（批次 3）：代理链 per-profile（0faba1a2）需 set_proxy_chain/ProxyView Chain 注入/YAML 链 hop 生成；
+  Tailscale（cdc07793）需重编内核 with_gvisor+去 no_tailscale + ArkTS 配置生成。计划下轮做。
+- 旧命令契约保持（get_runtime_proxy_chain_config / update_proxy_chain_config_in_runtime / record_selected_node），
+  故前端仍是「旧代理链」实现；上游 dev 的 chain/tailscale UI 未取。

@@ -60,6 +60,7 @@
 | UP-001 | P1 | ✅ 已完成 | bugfix | 核验评估稿的待确认问题（Q2/Q3b/Q5/Q6/Q8） | 结论与依据见 [HANDOFF-UPSTREAM-REPLY-2026-12-07.md](HANDOFF-UPSTREAM-REPLY-2026-12-07.md)（4 阻断 + 8 事实修正） | UP-000 | 回执全文 |
 | UP-002 | P0 | ✅ 已完成 | upstream | 出可执行的上游跟进交接（按「能跟就跟」重定标准） | [HANDOFF-UPSTREAM-2026-12-07.md](HANDOFF-UPSTREAM-2026-12-07.md)：A/B/C/D 四批分工 + 冲突裁决 + Q 清单 | UP-000 | — |
 | UP-003 | P1 | ✅ 已完成 | upstream | 上游更新评估（2026-12-29）：`dev`=`117bfb56`，已发布 `v2.6.0` | 输出 [UPSTREAM-ASSESSMENT-2026-12-29.md](UPSTREAM-ASSESSMENT-2026-12-29.md)：120 提交 / 24 碰前端；批次 1（v2.6.0 前端，0 冲突）/ 批次 2（2.6.1 纯前端修复）/ 批次 3（代理链重做、Tailscale 需 ArkTS+内核）分档建议 + 待拍板 | — | v2.6.0 `a5f58a7f` |
+| UP-004 | P1 | ✅ 已完成 | upstream | 上游跟进实施（2026-12-29）：批次 1（v2.6.0 前端）+ 批次 2（2.6.1 纯前端修复）+ Gemini 去 HKG/MAC + 版本 2.6.1 | tsc 0 / vitest 32 / HAP 76,445,561 B（md5 e19499a9…）；批次 3（代理链重做/Tailscale）推迟下轮 | UP-003 | `7a0a2be` `560fed4` `1c010fa` `ab39064` |
 | UP-C | P1 | 📋 待办 | bugfix | 批次 C：ArkTS 8 项（IP 卡片、4MiB、命名兜底、全局模式 DIRECT、GLOBAL 边界、Muse、延迟重测、更新弹窗） | 首页 IP 显示节点出口；超 4MiB 明确报错；全局模式不落 DIRECT | UP-B | — |
 | UP-D1 | P2 | 📋 待办 | upstream+bugfix | D1：连接详情配规则（含 `save_profile_file` 校验前置） | 从连接详情能加域名/进程/IP 规则并生效 | UP-C | — |
 | UP-D2 | P2 | 📋 待办 | upstream | D2：选节点自动跟随父 select 组 | 规则模式在 url-test 组选节点后父组自动切过去 | UP-C | — |

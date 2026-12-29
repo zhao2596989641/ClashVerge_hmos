@@ -1,6 +1,6 @@
 # 项目状态
 
-> 快照：**2026-12-27 18:2x**（Asia/Shanghai）
+> 快照：**2026-12-29 22:3x**（Asia/Shanghai）
 > 本文件只写「现在是什么状态」。过程细节进 [journal/](journal/)，历史问题进 [KNOWN-ISSUES.md](KNOWN-ISSUES.md)。
 >
 > 标记：✅ 已验证 ｜ ❓ 未验证 ｜ ⛔ 阻塞 ｜ 🚫 平台限制（不要再试） ｜ 🔧 进行中
@@ -11,10 +11,10 @@
 |---|---|
 | 项目 | Clash Verge Rev 的 HarmonyOS PC（2in1 / tablet）非官方移植 |
 | 形态 | ArkWeb 跑上游原版 React；ArkTS 实现 Tauri 命令桥；mihomo 跑独立 native 子进程；TUN 由 VpnExtension 建隧道后经 `SCM_RIGHTS` 递 fd |
-| 应用版本 | `2.6.0`，bundle `com.lyldeer.clashverge`，API 26 |
-| 前端基线 | Clash Verge Rev `b3da333b`（`v2.5.10-65-gb3da333b`，`2.6.0-dev`） |
+| 应用版本 | `2.6.1`（versionCode 2610000，跟上游 2.6.1），bundle `com.lyldeer.clashverge`，API 26 |
+| 前端基线 | Clash Verge Rev `v2.6.0` 前端（c6ef6771→v2.6.0 的 37 文件）+ 2.6.1 dev 纯前端修复（批次 2a/2b/2c）；上游最新 `117bfb56` 两个大功能未跟（见 UPSTREAM-ASSESSMENT-2026-12-29） |
 | 内核 | mihomo **v1.19.34**（源码随仓库，`bridge/` 为自写 C ABI + 子进程循环） |
-| 最新 HAP | `76,445,555 B`，构建于 **2026-12-27 12:14** ✅ 编译通过（md5 `ac59194f…`）；❓ 待真机（BUG-201 主页 IP 卡 trim 报错修复） |
+| 最新 HAP | `76,445,561 B`，构建于 **2026-12-29 22:29** ✅ 编译通过（md5 `e19499a9…`）；❓ 待真机（上游 v2.6.0 + 2.6.1 部分前端修复；版本 2.6.1） |
 | GitCode 发行版 | `v2.6.0`（标题 `2.6.0`）— 附件 `2.6.0-signed.hap`（76,445,555 B）/ `2.6.0-unsigned.hap`（76,062,170 B）；⚠️ 匿名访问返回 404/403（待主人网页端确认） |
 | 真机已验证基线 | **2026-11-20 12:06** 的 HAP（开屏、白闪等已由主人确认） |
 | Git | `main` = `36210da`，GitHub / GitCode 活查一致 ✅；回档 tag `backup-2026-12-01-pre-adapt` = `2ee7d77`（已推两端） |
@@ -53,6 +53,7 @@
 | 2026-12-08 托盘关 TUN 菜单缩起 | ❓ 仅编译 | 一次修复真机无效；改为错开「清代理/停 VPN」做定位；HAP 76,435,142 B（21:21） |
 | 2026-12-08 托盘图标不同步 | ❓ 仅编译 | TUN 操作串行 + 图标刷新串行/重试/补刷；HAP 同上 |
 | 2026-12-27 主页 IP 卡 trim 报错 | ❓ 仅编译 | BUG-201：getBaseConfig kebab→camel 归一化；HAP 76,445,555 B（12:14） |
+| 2026-12-29 上游前端同步 | ❓ 仅编译 | 批次1（v2.6.0 前端 37 文件）+ 批次2a/2b/2c（2.6.1 纯前端修复：排序持久化/连接搜索/韩语/性能/设置串行化/编辑器草稿/DNS 去重）+ Gemini 解锁去 HKG/MAC；HAP 76,445,561 B（22:29，md5 e19499a9…）；版本 2.6.1 |
 | 2026-12-04 托盘 IP 刷新 | ❓ 仅编译 | TUN/节点/模式变化主动防抖刷新 + 多服务回退 + 节流 30s→10s；HAP 76,091,519 B（00:11） |
 | 2026-12-01 适配范围核实 | ✅ 静态核实 | TUN 9 项仅 MTU 值得做；控制器地址/密钥/CORS 可做；标题栏可支持（BUG-116） |
 | 上游 rebase | 📋 评估完成，未实施 | 见 [UPSTREAM-ASSESSMENT-2026-12-06.md](UPSTREAM-ASSESSMENT-2026-12-06.md) |

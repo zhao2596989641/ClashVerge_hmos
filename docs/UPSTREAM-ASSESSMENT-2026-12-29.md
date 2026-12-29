@@ -3,7 +3,7 @@
 > 上游：`clash-verge-rev/clash-verge-rev` `dev` 分支
 > 我方前端基线：`c6ef6771`（2026-12-07 批次 A+B 同步；`v2.5.10-175`）
 > 上游当前：`dev` = `117bfb56`（`package.json` 2.6.1，2026-12-29）；已发布 tag **`v2.6.0`**（`a5f58a7f`，2026-12-15）
-> 状态：**评估稿，未动手**。等主人拍板。
+> 状态：**已实施部分（2026-12-29 晚）**：批次 1 + 批次 2 纯前端修复 + Gemini 1 行 + 版本号 2.6.1；批次 3 两个大功能推迟（见 §7）。
 
 ---
 
@@ -180,3 +180,25 @@ c6ef6771 (12-06, 我方同步点) ── 43 ──► v2.6.0 (a5f58a7f, 12-15) �
 3. **批次 3 大功能**：代理链重做 / Tailscale，做不做？（都需 ArkTS；Tailscale 还需重编内核）
 4. **顺手改**：Gemini 解锁地区去掉 HKG/MAC（推荐）
 5. **版本号**：是否把 `AppScope/app.json5` 跟到 2.6.1，还是保持 2.6.0？
+
+
+---
+
+## 7. 实施记录（2026-12-29 晚，主人拍板后）
+
+主人决定：1 做、2 也做、3 尽量跟（困难则下几轮）、4 改、5 版本号跟上游 2.6.1。
+
+| 批次 | 内容 | 提交 | 结果 |
+|---|---|---|---|
+| 批次 1 | 前端同步到上游 `v2.6.0`（8 提交 / 37 文件） | `7a0a2be` | ✅ 0 冲突（3-way）；`vendor/tauri-plugin-mihomo-api` 同步到上游 `43648f00`（新增 ConnectionFrame / addErrorListener）；tsc 0 / vitest 32 / vite build 276 文件 |
+| 批次 2a | 2.6.1 dev 无冲突 4 项：`fc619270` 排序持久化、`b4bf71f3` 连接搜索、`58833f87` 韩语、`04327247` DNS 默认值去重 | `560fed4` | ✅ 直接 apply |
+| 批次 2b | 性能：`59c42892` + `0aaec2e0` | `1c010fa` | ✅ 手工适配 3 处拒绝块（chain 相关 1 处跳过；clash-info-card 去 formattedUptime；use-traffic-monitor 整文件取上游） |
+| 批次 2c | `c992396a` 设置写入串行化 + `1c668502` 订阅编辑器草稿 | `ab39064` | ✅ 23 个非冲突文件直取 dev；4 个我方补丁文件 3-way 合并（profile-more 1 处冲突：保留 isScript + 新返回语义）；`createMemberResolver` 手工移植；tsc 0 / vitest 32 |
+| 4 | Gemini 解锁 blocked 列表去掉 `HKG`/`MAC`（`MediaUnlockService.ets`） | 随 HAP | ✅ |
+| 5 | `AppScope/app.json5`：`versionName 2.6.1` / `versionCode 2610000`（2.6.0→2600000 的 ×10⁶ 规则） | 随 HAP | ✅ |
+| 3a | 代理链 per-profile（`0faba1a2`） | — | ⏭ **推迟**：需 `set_proxy_chain` 语义（per-profile `proxy_chains` + 选链/断链/清理）+ `buildProxyView` 注入 Chain 虚拟节点 + 运行配置 YAML 生成链 hop（我们不做 YAML 解析）→ 工作量大 |
+| 3b | Tailscale（`cdc07793`） | — | ⏭ **推迟**：需重编内核（去掉 `no_tailscale` + 加 `with_gvisor`）+ArkTS 生成 tailscale outbound/规则/DNS policy + `tailscale_route_conflicts` |
+| 不跟 | `70e55ee3` core 按需下载、Rust 专属、profile-script、knip/注释清理、平台专属、deps | — | 跳过（旧命令契约保持：`get_runtime_proxy_chain_config` / `update_proxy_chain_config_in_runtime` / `record_selected_node` 仍由 ArkTS 实现） |
+
+构建：`sh scripts/build-web.sh` ✅（276 文件）；`sh scripts/build-hap.sh` ✅ BUILD SUCCESSFUL；
+HAP signed `76,445,561 B`（md5 `e19499a9…`，sha256 `18d3772c…`）/ unsigned `76,062,202 B`（md5 `e8b8c0e6…`）；HAP 内 versionName `2.6.1` / versionCode `2610000`；真机 ❓。

@@ -392,7 +392,7 @@ export class MediaUnlockService {
       return MediaUnlockService.checked('Gemini', 'Failed', null);
     }
     const code = rest.substring(0, 3);
-    const blocked: string[] = ['CHN', 'RUS', 'BLR', 'CUB', 'IRN', 'PRK', 'SYR', 'HKG', 'MAC'];
+    const blocked: string[] = ['CHN', 'RUS', 'BLR', 'CUB', 'IRN', 'PRK', 'SYR'];
     const status = blocked.includes(code) ? 'No' : 'Yes';
     return MediaUnlockService.checked('Gemini', status, MediaUnlockService.regionLabel(code));
   }
