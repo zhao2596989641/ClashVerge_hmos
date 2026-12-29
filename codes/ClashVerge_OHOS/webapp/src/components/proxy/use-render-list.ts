@@ -11,7 +11,7 @@ import {
   subscribePending,
 } from '@/services/pending-selection'
 import {
-  resolveMember,
+  createMemberResolver,
   selectGlobalChainNodes,
   selectRuleChainMembers,
   type ProxyGroupView,
@@ -76,11 +76,13 @@ type GroupCache = {
 
 type RuntimeConfigWithProxySequence = IConfigData & { proxies?: unknown }
 
-const resolveOccurrences = (view: ProxyViewV1, group: ProxyGroupView) =>
-  group.members.map((member, memberIndex) => ({
+const resolveOccurrences = (view: ProxyViewV1, group: ProxyGroupView) => {
+  const resolve = createMemberResolver(view)
+  return group.members.map((member, memberIndex) => ({
     memberIndex,
-    member: resolveMember(view, member),
+    member: resolve(member),
   }))
+}
 
 const memberKey = (
   group: ProxyGroupView,

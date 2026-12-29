@@ -30,8 +30,6 @@ interface Props {
 
 const EMPTY_LOG_INFO: [string, string][] = []
 
-// Default global extend script content (mirrors `ITEM_SCRIPT` in
-// src-tauri/src/utils/tmpl.rs).
 const DEFAULT_SCRIPT = `// Define main function (script entry)
 
 function main(config, profileName) {
@@ -39,7 +37,6 @@ function main(config, profileName) {
 }
 `
 
-// profile enhanced item
 export const ProfileMore = (props: Props) => {
   const { id, logInfo, onSave } = props
 
@@ -53,6 +50,7 @@ export const ProfileMore = (props: Props) => {
   const loadDocument = useCallback(() => readProfileFile(id), [id])
   const document = useEditorDocument({
     open: fileOpen,
+    setOpen: setFileOpen,
     load: loadDocument,
   })
 
@@ -105,7 +103,7 @@ export const ProfileMore = (props: Props) => {
     lineHeight: 1,
   }
 
-  const handleSave = useLockFn(async () => {
+  const handleSave = async () => {
     const currentValue = document.value
     const result = await mutate(
       () => saveProfileFile(id, currentValue, { isScript: id === 'Script' }),
@@ -114,16 +112,12 @@ export const ProfileMore = (props: Props) => {
         errorNotice: false,
       },
     )
-    if (!(result.ok && result.value === true)) {
-      await document.reload()
-      return
-    }
+    if (!result.ok || !result.value) return false
     onSave?.(document.savedValue, currentValue)
     document.markSaved(currentValue)
-  })
+    return true
+  }
 
-  // document gets a fresh identity every render; setValue is the stable
-  // useState setter, so the callback keys on it instead.
   const { setValue } = document
   const handleResetToDefault = useCallback(() => {
     setValue(DEFAULT_SCRIPT)
