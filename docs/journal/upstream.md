@@ -245,3 +245,20 @@
 - ⚠️ 历史残留：首个公开快照 3310107 的 RuntimeConfig.ets 注释提到订阅分组名 `良心云`
   （已在 ab5cd06 从当前树删除，但旧 commit 仍在两远端 main 历史中可达）；无订阅 URL、无 key。
   2026-12-29 主人决定**保持现状**（不重写历史：只是一个分组名，不含 key/订阅 URL，重写成本与风险更高）。
+
+## 2026-12-29 21:5x · 上游更新评估：dev 117bfb56 / v2.6.0 已发布
+
+- 目标：主人问「上游有什么更新、是否需要适配」。
+- 结果：自 `c6ef6771` 起 120 提交（v2.6.0 段 43 + 2.6.1 dev 段 77）；碰前端 `src/` 24 提交 / 208 文件
+  （+6706/-3745）。`v2.6.0` 已于 12-15 发布（`a5f58a7f`）；dev 已到 2.6.1（`117bfb56`）。
+- 建议分档（详见 `docs/UPSTREAM-ASSESSMENT-2026-12-29.md`）：
+  1. 批次 1：同步 **v2.6.0 前端**——8 提交 / 37 文件，纯前端、0 新命令/类型、与 35 个补丁 0 冲突；含
+     订阅切换丢失 / 代理页启动后无选中模式 / DNS override 丢失 / 日繁中时间 / 侧边栏遮挡 / 越南语 / 前端性能。
+  2. 批次 2：2.6.1 dev 的纯前端修复（连接搜索、排序持久化、编辑器草稿、设置写入串行化、DNS 去重、性能、韩语）
+     ——与两个大功能混在相同文件，不能整取 dev，需 cherry-pick；跳过 0faba1a2/cdc07793/70e55ee3。
+  3. 批次 3：代理链 per-profile（0faba1a2）需重写 ArkTS `installProxyChain`/`set_proxy_chain`；
+     Tailscale（cdc07793）需重编内核（去掉 `no_tailscale` + 加 `with_gvisor`）+ ArkTS 配置生成。
+  4. 不跟：core Alpha 按需下载、Rust 内部/性能、profile-script、knip/注释清理、平台专属、deps。
+- 顺手：`MediaUnlockService.checkGemini` 的 blocked 列表去掉 HKG/MAC（对齐 `5bd2320a`）。
+- 冲突模拟：v2.6.0 → 0 冲突；dev → 6 文件 7 处（都是小冲突）。
+- 状态：待主人拍板，未动代码。
